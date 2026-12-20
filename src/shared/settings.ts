@@ -1,4 +1,6 @@
+import type { AlertSettings } from './alerts';
 import type { Layout } from './layout';
+import { DEFAULT_LIGHTS, type LightSettings } from './lights';
 
 export interface Settings {
   host: string;
@@ -18,6 +20,10 @@ export interface Settings {
   shipLinks: Record<string, string>;
   /** download ship models from robertsspaceindustries.com to draw holograms; off until the player turns it on */
   rsiHolograms: boolean;
+  /** indicator light colours for every block; a block can override them in its opts.lights */
+  lights: LightSettings;
+  /** master caution and warning rules, by rule id; missing rules use their defaults */
+  alerts: AlertSettings;
 }
 
 export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
@@ -30,4 +36,6 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
   shipImages: {},
   shipLinks: {},
   rsiHolograms: false,
+  lights: DEFAULT_LIGHTS,
+  alerts: {},
 };

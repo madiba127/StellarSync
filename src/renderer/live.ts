@@ -1,4 +1,7 @@
-import { Traces, actionModel, findView, type BlockModel, type Ctx } from '../shared/blocks';
+import { AlertTracker, type AlertLevel } from '../shared/alerts';
+import { HOLD_TO_CONFIRM, Traces, actionModel, findView, type BlockModel, type Ctx } from '../shared/blocks';
+import fallback from '../shared/actions-fallback.json';
+import { effectivePalette } from '../shared/lights';
 import type { ActionInfo, HudBridge } from '../shared/bridge';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CELL, GAP, PAD, themeFor, type Layout, type Placed } from '../shared/layout';
@@ -22,11 +25,13 @@ export class Live {
   actions: ActionInfo[] = [];
   /** set while this window has unsaved edits, so an echo of an older save does not undo them */
   holdRemote = false;
+  readonly alerts = new AlertTracker();
 
   async init(): Promise<this> {
     const h = window.hud;
     this.settings = await h.getSettings();
-    h.onFrame((f) => { this.frame = f; this.changed(); });
+    for (const a of fallback as { name: string; hold_to_confirm: boolean }[]) if (a.hold_to_confirm) HOLD_TO_CONFIRM.add(a.name);
+    h.onFrame((f) => { this.frame = f; this.alerts.update(f, this.settings.alerts, this.events); this.changed(); });
     h.onLink((l) => { this.link = l; this.changed(); });
     h.onEvent((e) => { this.events.unshift(e); this.events.length = Math.min(this.events.length, 20); this.changed(); });
     h.onSettings((s) => {
@@ -36,7 +41,10 @@ export class Live {
       if (artChanged) this.resetArt();
       this.changed();
     });
-    h.listActions().then((a) => { this.actions = a; }).catch(() => {});
+    h.listActions().then((a) => {
+      this.actions = a;
+      for (const x of a) if (x.hold_to_confirm) HOLD_TO_CONFIRM.add(x.action_name);
+    }).catch(() => {});
     return this;
   }
 
@@ -63,13 +71,19 @@ export class Live {
   };
 
   ctx(): Ctx {
-    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v) };
+    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v), alerts: this.alerts.view() };
+  }
+
+  /** Acknowledge a master cap: it stops flashing but stays lit while the problem lasts. */
+  ack(level: AlertLevel): void {
+    this.alerts.ack(level);
+    this.changed();
   }
 
   model(item: Placed, ctx = this.ctx()): BlockModel | null {
     const found = findView(item.block, item.view);
     if (!found) return null;
-    const m = found.def.action ? actionModel(this.frame, item.opts ?? {}) : found.view.render(this.frame, ctx, item.opts ?? {});
+    const m = found.def.action ? actionModel(this.frame, item.opts ?? {}, item.view) : found.view.render(this.frame, ctx, item.opts ?? {});
     if (item.opts?.label && !found.def.action) m.label = item.opts.label;
     return m;
   }
@@ -77,7 +91,8 @@ export class Live {
   html(item: Placed, layout: Layout, ctx = this.ctx()): string {
     const m = this.model(item, ctx);
     if (!m) return '';
-    return renderBlock(m, themeFor(item, layout), item.w, item.h, { uid: item.uid, shipImage: this.shipImage, now: ctx.now });
+    const lights = effectivePalette(this.settings.lights?.palette, item.opts?.lights);
+    return renderBlock(m, themeFor(item, layout), item.w, item.h, { uid: item.uid, shipImage: this.shipImage, now: ctx.now, lights });
   }
 }
 

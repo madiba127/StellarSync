@@ -42,7 +42,7 @@ export function gridPx(cols: number, rows: number): { width: number; height: num
 }
 
 export const MIXED: Record<Category, ThemeName> = {
-  flight: 'deepspace', ship: 'tiles', travel: 'deepspace', combat: 'deepspace', pilot: 'terminal', game: 'deepspace', actions: 'tiles',
+  flight: 'deepspace', ship: 'tiles', travel: 'deepspace', combat: 'deepspace', pilot: 'terminal', game: 'deepspace', alerts: 'tiles', actions: 'tiles',
 };
 
 export function themeFor(item: Placed, layout: Pick<Layout, 'theme'>): ThemeName {

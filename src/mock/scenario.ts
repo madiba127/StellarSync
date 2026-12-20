@@ -24,13 +24,15 @@ export interface ScenarioState {
   thrustersPowered: boolean;
   gPeak: number;
   helmet: boolean;
+  /** when the gear lever was last moved, so the demo shows the gear travelling */
+  gearMovedAt: number;
 }
 
 export function initialState(): ScenarioState {
   return {
     gear: false, lights: false, vtol: false, doorsOpen: false, doorsLocked: true, esp: true, gsafe: true,
     coupled: true, limiter: true, mode: 'VEHICLE_MASTER_MODE_SCM', power: true, shieldsPowered: true,
-    weaponsPowered: true, thrustersPowered: true, gPeak: 0, helmet: true,
+    weaponsPowered: true, thrustersPowered: true, gPeak: 0, helmet: true, gearMovedAt: 0,
   };
 }
 
@@ -131,7 +133,7 @@ export function buildFrame(t: number, seq: number, s: ScenarioState, now = Date.
           cool: ann(false), qdrv: ann(false), radr: ann(false), prox: ann(false, speed < 200), hit: ann(hit), misl: 'ANNUNCIATOR_STATE_OFF',
         },
         flight: {
-          state: { is_landed: false, gear: dep(s.gear), vtol: dep(s.vtol), transformation: null },
+          state: { is_landed: false, gear: now - s.gearMovedAt < 2500 ? (s.gear ? 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYING' : 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTING') : dep(s.gear), vtol: dep(s.vtol), transformation: null },
           settings: {
             ifcs_coupled: avail(s.coupled), ifcs_esp: avail(s.esp), ifcs_gravity_compensation: avail(true), ifcs_g_safe: avail(s.gsafe),
             ifcs_cruise_mode: avail(false), ifcs_speed_limiter: avail(s.limiter), ifcs_proximity_assist: avail(false),
@@ -186,7 +188,7 @@ export function buildFrame(t: number, seq: number, s: ScenarioState, now = Date.
 
 /** Actions the fake game accepts, mirroring a few real action ids so touch buttons can be tried without the game. */
 export const FAKE_ACTIONS: Record<string, (s: ScenarioState) => void> = {
-  v_toggle_landing_system: (s) => { s.gear = !s.gear; },
+  v_toggle_landing_system: (s) => { s.gear = !s.gear; s.gearMovedAt = Date.now(); },
   v_lights: (s) => { s.lights = !s.lights; },
   v_vtol_toggle: (s) => { s.vtol = !s.vtol; },
   v_toggle_all_doors: (s) => { s.doorsOpen = !s.doorsOpen; },

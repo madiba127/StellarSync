@@ -1,4 +1,5 @@
-import fallback from '../../shared/actions-fallback.json';
+import type { AlertLevel } from '../../shared/alerts';
+import { HOLD_TO_CONFIRM, findView } from '../../shared/blocks';
 import { gridPx, type Placed } from '../../shared/layout';
 import { CONFIRM_HOLD_MS, Live, cellLeft } from '../live';
 
@@ -8,7 +9,6 @@ const status = document.getElementById('status')!;
 const cells = new Map<string, { el: HTMLElement; html: string }>();
 let layoutKey = '';
 
-const confirmNeeded = new Set((fallback as { name: string; hold_to_confirm: boolean }[]).filter((a) => a.hold_to_confirm).map((a) => a.name));
 
 function fit(): void {
   const l = live.layout;
@@ -27,42 +27,91 @@ function build(): void {
     el.className = 'cell';
     el.style.left = `${cellLeft(it.x)}px`;
     el.style.top = `${cellLeft(it.y)}px`;
-    if (it.block === 'action' && it.opts?.action) wireAction(el, it);
+    const def = findView(it.block, it.view)?.def;
+    if (def?.action && it.opts?.action) {
+      if (it.view === 'slide') wireSlide(el, it);
+      else wireAction(el, it);
+    } else if (def?.zones) wireZones(el);
     grid.append(el);
     cells.set(it.uid, { el, html: '' });
   }
   fit();
 }
 
+function flash(el: HTMLElement, cls: 'pending' | 'fail'): void {
+  el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), cls === 'fail' ? 900 : 300);
+}
+
+async function fire(el: HTMLElement, action: string, holdMs?: number): Promise<void> {
+  flash(el, 'pending');
+  const r = await window.hud.trigger(action, holdMs);
+  if (r.status !== 'TRIGGER_GAME_ACTION_STATUS_OK') {
+    flash(el, 'fail');
+    showStatus(r.message || r.status.replace('TRIGGER_GAME_ACTION_STATUS_', '').replace(/_/g, ' ').toLowerCase(), 2500);
+  }
+}
+
+/** A single-action button: tap, or hold for actions the game wants confirmed. */
 function wireAction(el: HTMLElement, it: Placed): void {
   el.classList.add('action');
   const action = it.opts!.action!;
-  const needsHold = confirmNeeded.has(action);
   let timer: number | undefined;
-  const flash = (cls: 'pending' | 'fail') => {
-    el.classList.add(cls);
-    setTimeout(() => el.classList.remove(cls), cls === 'fail' ? 900 : 300);
-  };
-  const fire = async () => {
-    flash('pending');
-    const r = await window.hud.trigger(action, it.opts?.holdMs);
-    if (r.status !== 'TRIGGER_GAME_ACTION_STATUS_OK') {
-      flash('fail');
-      showStatus(r.message || r.status.replace('TRIGGER_GAME_ACTION_STATUS_', '').replace(/_/g, ' ').toLowerCase(), 2500);
-    }
-  };
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (!needsHold) return void fire();
+    if (!HOLD_TO_CONFIRM.has(action)) return void fire(el, action, it.opts?.holdMs);
     el.style.setProperty('--hold', `${CONFIRM_HOLD_MS}ms`);
     if (!el.querySelector('.hold')) el.insertAdjacentHTML('beforeend', '<div class="hold"></div>');
     el.classList.add('holding');
-    timer = window.setTimeout(() => { el.classList.remove('holding'); void fire(); }, CONFIRM_HOLD_MS);
+    timer = window.setTimeout(() => { el.classList.remove('holding'); void fire(el, action, it.opts?.holdMs); }, CONFIRM_HOLD_MS);
   });
   const cancel = () => { clearTimeout(timer); el.classList.remove('holding'); };
   el.addEventListener('pointerup', cancel);
   el.addEventListener('pointerleave', cancel);
   el.addEventListener('pointercancel', cancel);
+}
+
+/** Slide to engage: drag the thumb all the way across to send the action. */
+function wireSlide(el: HTMLElement, it: Placed): void {
+  el.classList.add('action');
+  const action = it.opts!.action!;
+  let startX = 0, track = 1, done = false, id = -1;
+  const set = (v: number) => el.style.setProperty('--slide', v.toFixed(3));
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    track = (r.width * 292) / 412;
+    startX = e.clientX;
+    done = false;
+    id = e.pointerId;
+    el.setPointerCapture(id);
+    el.classList.add('sliding');
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id || done) return;
+    const v = Math.max(0, Math.min(1, (e.clientX - startX) / track));
+    set(v);
+    if (v >= 0.97) { done = true; void fire(el, action, it.opts?.holdMs); }
+  });
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== id) return;
+    id = -1;
+    el.classList.remove('sliding');
+    setTimeout(() => set(0), done ? 600 : 0);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+}
+
+/** Blocks with several touch zones: annunciator capsules, mode selectors and master caution caps. */
+function wireZones(el: HTMLElement): void {
+  el.addEventListener('pointerdown', (e) => {
+    const t = e.target as HTMLElement;
+    const ack = t.closest<HTMLElement>('[data-ack]');
+    if (ack) { e.preventDefault(); live.ack(ack.dataset.ack as AlertLevel); return; }
+    const zone = t.closest<HTMLElement>('[data-act]');
+    if (zone?.dataset.act) { e.preventDefault(); void fire(el, zone.dataset.act); }
+  });
 }
 
 let statusTimer: number | undefined;
@@ -83,6 +132,8 @@ function draw(): void {
   const ctx = live.ctx();
   for (const it of l.items) {
     const c = cells.get(it.uid)!;
+    // leave a button alone while it is held or slid, so its CSS transition keeps running
+    if (c.el.classList.contains('holding') || c.el.classList.contains('sliding')) continue;
     const html = live.html(it, l, ctx);
     if (html !== c.html) {
       const hold = c.el.querySelector('.hold');

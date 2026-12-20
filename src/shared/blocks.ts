@@ -1,10 +1,13 @@
+import type { AlertsView } from './alerts';
 import type { AnnunciatorState, Availability, LinkState, TelemetryFrame, VehicleState } from './frame';
+import type { LightState, Palette } from './lights';
 import {
   DASH, bits, clock, compassPoint, distance, duration, enumLabel, fixed, gaugePct, int, isNum, pct, signed,
 } from './format';
 
 /** What a block shows, independent of theme. The renderer turns this into HTML. */
-export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo';
+export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo'
+  | 'button' | 'master' | 'panel' | 'selector' | 'alerts';
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | undefined;
 export type ChipState = 'on' | 'off' | 'warn' | 'bad';
 
@@ -40,9 +43,21 @@ export interface BlockModel {
   ship?: string;
   /** no data for this block right now (e.g. not in a ship) */
   idle?: boolean;
+  /** button kind: which drawing to use (see BUTTON_LOOKS), and the lamp state */
+  look?: string;
+  light?: LightState;
+  /** button kind: the game action it sends; hold = the game wants it held to confirm */
+  act?: string;
+  hold?: boolean;
+  /** master kind: the caps to draw */
+  caps?: { level: 'caution' | 'warning'; lit: boolean; flash: boolean; count: number; first?: string }[];
+  /** panel kind: lit capsules, each its own touch zone */
+  cells?: { label: string; light: LightState; act?: string; flash?: boolean }[];
+  /** selector kind: the choices, each its own touch zone */
+  options?: { label: string; icon?: string; act: string; active: boolean }[];
 }
 
-export type Category = 'flight' | 'ship' | 'travel' | 'combat' | 'pilot' | 'game' | 'actions';
+export type Category = 'flight' | 'ship' | 'travel' | 'combat' | 'pilot' | 'game' | 'alerts' | 'actions';
 
 export interface Ctx {
   link: LinkState;
@@ -51,6 +66,8 @@ export interface Ctx {
   trace(key: string, v: number | null | undefined): string;
   /** recent game events, newest first */
   events: { at: number; type: string }[];
+  /** master caution and warning state */
+  alerts?: AlertsView;
 }
 
 export interface BlockView {
@@ -67,6 +84,10 @@ export interface BlockOptions {
   label?: string;
   icon?: string;
   holdMs?: number;
+  /** button drawing for action blocks, or 'space' for the master caution caps */
+  look?: string;
+  /** this block's own light colours, laid over the global palette */
+  lights?: Partial<Palette>;
 }
 
 export interface BlockDef {
@@ -78,6 +99,8 @@ export interface BlockDef {
   views: BlockView[];
   /** true for blocks that send a game action when tapped */
   action?: boolean;
+  /** true for blocks with their own touch zones (data-act / data-ack in the drawing) */
+  zones?: boolean;
 }
 
 // ---------- helpers ----------
@@ -898,16 +921,25 @@ export interface ActionPreset {
   label: string;
   icon: string;
   /** reads the current state from telemetry, when the game reports one */
-  state?: (f: TelemetryFrame) => { on: boolean; text: string } | null;
+  state?: (f: TelemetryFrame) => { on: boolean; text: string; light?: LightState } | null;
   press?: string;
+  /** look the button gets when added from the library */
+  look?: string;
 }
 
 const flag = (b: boolean | undefined | null, yes = 'ON', no = 'OFF') => (b == null ? null : { on: b, text: b ? yes : no });
 
+function gearLike(g: string | null | undefined, up = 'UP', down = 'DOWN'): { on: boolean; text: string; light: LightState } | null {
+  if (!g || g === 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_UNSPECIFIED') return null;
+  if (g.endsWith('_DEPLOYING') || g.endsWith('_RETRACTING')) return { on: g.endsWith('_DEPLOYING'), text: 'MOVING', light: 'moving' };
+  const on = g.endsWith('_DEPLOYED');
+  return { on, text: on ? down : up, light: on ? 'on' : 'off' };
+}
+
 export const ACTION_PRESETS: ActionPreset[] = [
-  { action: 'v_toggle_landing_system', label: 'Gear', icon: 'gear', state: (f) => { const g = veh(f)?.flight?.state?.gear; return g ? { on: deployed(g).on, text: deployed(g).on ? 'DOWN' : 'UP' } : null; } },
+  { action: 'v_toggle_landing_system', label: 'Gear', icon: 'gear', state: (f) => gearLike(veh(f)?.flight?.state?.gear) },
   { action: 'v_lights', label: 'Lights', icon: 'lights', state: (f) => flag(veh(f)?.lights_enabled) },
-  { action: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', state: (f) => { const g = veh(f)?.flight?.state?.vtol; return g ? { on: deployed(g).on, text: deployed(g).text } : null; } },
+  { action: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', state: (f) => gearLike(veh(f)?.flight?.state?.vtol, 'OFF', 'ON') },
   { action: 'v_toggle_all_doors', label: 'Doors', icon: 'dooropen', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.open_state === 'DOOR_OPEN_STATE_OPENED', 'OPEN', 'CLOSED') : null; } },
   { action: 'v_toggle_all_doorlocks', label: 'Lock', icon: 'doorlock', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.lock_state === 'DOOR_LOCK_STATE_LOCKED', 'LOCKED', 'UNLOCKED') : null; } },
   { action: 'v_flightready', label: 'Flight ready', icon: 'flightready', press: 'READY' },
@@ -915,34 +947,130 @@ export const ACTION_PRESETS: ActionPreset[] = [
   { action: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', state: (f) => flag(veh(f)?.power?.shield_generators) },
   { action: 'v_power_toggle_weapons', label: 'Weapons', icon: 'weapons', state: (f) => flag(veh(f)?.power?.weapons) },
   { action: 'v_power_toggle_thrusters', label: 'Thrusters', icon: 'thrust', state: (f) => flag(veh(f)?.power?.engines) },
-  { action: 'v_master_mode_set_nav', label: 'NAV mode', icon: 'nav', state: (f) => { const m = veh(f)?.master_mode; return m ? flag(m.mode === 'VEHICLE_MASTER_MODE_NAVIGATION', 'ACTIVE', 'SET') : null; } },
-  { action: 'v_master_mode_set_scm', label: 'SCM mode', icon: 'scm', state: (f) => { const m = veh(f)?.master_mode; return m ? flag(m.mode === 'VEHICLE_MASTER_MODE_SCM', 'ACTIVE', 'SET') : null; } },
+  { action: 'v_master_mode_set_nav', label: 'NAV mode', icon: 'nav', state: (f) => { const m = veh(f)?.master_mode; return m ? (m.mode === 'VEHICLE_MASTER_MODE_NAVIGATION' ? { on: true, text: m.spooled ? 'ACTIVE' : 'SPOOLING', light: m.spooled ? 'on' : 'moving' } : { on: false, text: 'SET' }) : null; } },
+  { action: 'v_master_mode_set_scm', label: 'SCM mode', icon: 'scm', state: (f) => { const m = veh(f)?.master_mode; return m ? (m.mode === 'VEHICLE_MASTER_MODE_SCM' ? { on: true, text: m.spooled ? 'ACTIVE' : 'SPOOLING', light: m.spooled ? 'on' : 'moving' } : { on: false, text: 'SET' }) : null; } },
   { action: 'v_ifcs_toggle_esp', label: 'ESP', icon: 'esp', state: (f) => flag(veh(f)?.flight?.settings?.ifcs_esp?.active) },
   { action: 'v_ifcs_toggle_gforce_safety', label: 'G-safe', icon: 'gsafe', state: (f) => flag(veh(f)?.flight?.settings?.ifcs_g_safe?.active) },
-  { action: 'v_ifcs_vector_decoupling_toggle', label: 'Decouple', icon: 'decouple', state: (f) => { const c = veh(f)?.flight?.settings?.ifcs_coupled; return c ? flag(!c.active, 'ON', 'OFF') : null; } },
+  { action: 'v_ifcs_vector_decoupling_toggle', label: 'Decouple', icon: 'decouple', state: (f) => { const c = veh(f)?.flight?.settings?.ifcs_coupled; return c ? { on: !c.active, text: c.active ? 'OFF' : 'ON', light: c.active ? 'off' : 'caution' } : null; } },
   { action: 'v_ifcs_speed_limiter_toggle', label: 'Limiter', icon: 'limiter', state: (f) => flag(veh(f)?.flight?.settings?.ifcs_speed_limiter?.active) },
   { action: 'v_ifcs_reset_gmeter_max', label: 'Reset G', icon: 'reset', press: 'PRESS' },
   { action: 'v_invoke_ping', label: 'Ping', icon: 'ping', press: 'PRESS' },
   { action: 'v_starmap', label: 'Starmap', icon: 'starmap', press: 'OPEN' },
   { action: 'toggleEquipHelmet', label: 'Helmet', icon: 'helmet', press: 'TOGGLE' },
+  { action: 'v_eject', label: 'Eject', icon: 'helmet', press: 'HOLD', look: 'guarded' },
+  { action: 'v_self_destruct', label: 'Self destruct', icon: 'reset', press: 'HOLD', look: 'holdring' },
 ];
 
-export function actionModel(f: TelemetryFrame, opts: BlockOptions): BlockModel {
+/** How an action button can be drawn. Standard follows the block theme; the others are fixed designs. */
+export const BUTTON_LOOKS: { id: string; name: string; family: 'theme' | 'aircraft' | 'space' }[] = [
+  { id: 'standard', name: 'Standard', family: 'theme' },
+  { id: 'toggle', name: 'Toggle switch', family: 'aircraft' },
+  { id: 'korry', name: 'Lit push button', family: 'aircraft' },
+  { id: 'guarded', name: 'Guarded switch', family: 'aircraft' },
+  { id: 'rocker', name: 'Rocker switch', family: 'aircraft' },
+  { id: 'hex', name: 'Holo hex pad', family: 'space' },
+  { id: 'bracket', name: 'Bracket key', family: 'space' },
+  { id: 'orbit', name: 'Orbit ring', family: 'space' },
+  { id: 'plate', name: 'Chamfered plate', family: 'space' },
+  { id: 'capsule', name: 'Energy capsule', family: 'space' },
+  { id: 'holdring', name: 'Hold ring', family: 'space' },
+];
+
+/** Actions the game wants held to confirm. Filled in by the app from the action list. */
+export const HOLD_TO_CONFIRM = new Set<string>(['v_eject', 'v_self_destruct', 'v_emergency_exit', 'v_jettison_volatile_cargo']);
+
+export function actionModel(f: TelemetryFrame, opts: BlockOptions, view = 'button'): BlockModel {
   const preset = ACTION_PRESETS.find((p) => p.action === opts.action);
   const label = opts.label || preset?.label || opts.action || 'Action';
   const icon = opts.icon || preset?.icon || 'flightready';
   const st = preset?.state?.(f) ?? null;
-  if (st) return { kind: 'toggle', label, icon, state: st.on ? 'on' : 'off', value: st.text, group: st.on ? 'action' : undefined };
-  return { kind: 'toggle', label, icon, state: 'off', value: preset?.press ?? 'PRESS' };
+  const look = view === 'lever' ? 'lever' : view === 'slide' ? 'slide' : opts.look && opts.look !== 'standard' ? opts.look : undefined;
+  const hold = !!opts.action && HOLD_TO_CONFIRM.has(opts.action);
+  if (look) {
+    const light: LightState = st ? st.light ?? (st.on ? 'on' : 'off') : 'off';
+    return { kind: 'button', look, label, icon, light, state: st?.on ? 'on' : 'off', value: st?.text ?? preset?.press ?? (hold ? 'HOLD' : 'PRESS'), act: opts.action, hold };
+  }
+  if (st) return { kind: 'toggle', label, icon, state: st.on ? 'on' : 'off', value: st.text, group: st.on ? 'action' : undefined, act: opts.action, hold };
+  return { kind: 'toggle', label, icon, state: 'off', value: preset?.press ?? 'PRESS', act: opts.action, hold };
 }
 
 BLOCKS.push({
   id: 'action', name: 'Touch action', category: 'actions', field: 'TriggerGameAction (needs Game Telemetry Actions on)', action: true,
-  views: [v('button', 'Button', 1, 1, (f, _c, o) => actionModel(f, o))],
+  views: [
+    v('button', 'Button', 1, 1, (f, _c, o) => actionModel(f, o, 'button')),
+    v('lever', 'Lever', 1, 2, (f, _c, o) => actionModel(f, o, 'lever')),
+    v('slide', 'Slider', 2, 1, (f, _c, o) => actionModel(f, o, 'slide')),
+  ],
 });
 
+const presetLight = (f: TelemetryFrame, action: string): LightState | 'none' => {
+  const st = ACTION_PRESETS.find((p) => p.action === action)?.state?.(f);
+  return st ? st.light ?? (st.on ? 'on' : 'off') : 'none';
+};
+
+BLOCKS.push({
+  id: 'fa_panel', name: 'Flight assist panel', category: 'actions', field: 'flight.settings, flight.state.gear, doors · each capsule sends its action', zones: true,
+  views: [v('panel', 'Annunciator 2×1', 2, 1, (f) => {
+    const cells: [string, string][] = [['ESP', 'v_ifcs_toggle_esp'], ['G-SAFE', 'v_ifcs_toggle_gforce_safety'], ['LIMITER', 'v_ifcs_speed_limiter_toggle'], ['DCPL', 'v_ifcs_vector_decoupling_toggle'], ['GEAR', 'v_toggle_landing_system'], ['DOORS', 'v_toggle_all_doors']];
+    const any = !!veh(f);
+    return {
+      kind: 'panel', label: 'Flight assist', icon: 'esp', idle: !any,
+      cells: cells.map(([label, act]) => { const l = presetLight(f, act); return { label, act, light: l === 'none' ? 'off' : l }; }),
+    };
+  })],
+});
+
+BLOCKS.push({
+  id: 'mode_select', name: 'Master mode selector', category: 'actions', field: 'master_mode.mode · sends v_master_mode_set_nav / _scm', zones: true,
+  views: ['rotary', 'split'].map((look) => v(look, look === 'rotary' ? 'Rotary knob' : 'Split dial', 1, 1, (f) => {
+    const m = veh(f)?.master_mode?.mode;
+    return {
+      kind: 'selector', look, label: 'Master mode', icon: 'nav', idle: !m,
+      options: [
+        { label: 'NAV', icon: 'nav', act: 'v_master_mode_set_nav', active: m === 'VEHICLE_MASTER_MODE_NAVIGATION' },
+        { label: 'SCM', icon: 'scm', act: 'v_master_mode_set_scm', active: m === 'VEHICLE_MASTER_MODE_SCM' },
+      ],
+    };
+  })),
+});
+
+BLOCKS.push({
+  id: 'master', name: 'Master caution and warning', category: 'alerts', field: 'alert rules (set them under General › Alerts) · tap to acknowledge', zones: true,
+  views: [
+    v('pair', 'Both caps', 2, 1, (_f, c, o) => masterModel(c, ['warning', 'caution'], o)),
+    v('caution', 'Caution', 1, 1, (_f, c, o) => masterModel(c, ['caution'], o)),
+    v('warning', 'Warning', 1, 1, (_f, c, o) => masterModel(c, ['warning'], o)),
+    v('stack', 'Stacked', 1, 2, (_f, c, o) => masterModel(c, ['warning', 'caution'], o)),
+  ],
+});
+
+BLOCKS.push({
+  id: 'alert_list', name: 'Active alerts', category: 'alerts', field: 'alert rules · newest problems first',
+  views: [
+    v('list', 'List 2×1', 2, 1, (_f, c) => alertList(c, 4)),
+    v('tall', 'List 2×2', 2, 2, (_f, c) => alertList(c, 9)),
+  ],
+});
+
+function masterModel(c: Ctx, levels: ('caution' | 'warning')[], o: BlockOptions): BlockModel {
+  const a = c.alerts;
+  return {
+    kind: 'master', label: 'Master', look: o.look === 'space' ? 'space' : 'aircraft',
+    caps: levels.map((level) => ({ level, lit: !!a?.[level].lit, flash: !!a?.[level].flash, count: a?.[level].count ?? 0, first: a?.[level].first })),
+  };
+}
+
+function alertList(c: Ctx, max: number): BlockModel {
+  const list = c.alerts?.list ?? [];
+  return {
+    kind: 'alerts', label: 'Alerts', icon: 'prox', tag: list.length ? String(list.length) : 'ALL CLEAR', tagTone: list.length ? 'warn' : 'ok',
+    cells: list.slice(0, max).map((x) => ({ label: x.text, light: x.level })),
+  };
+}
+
 export const CATEGORY_LABEL: Record<Category, string> = {
-  flight: 'Flight', ship: 'Ship', travel: 'Quantum and location', combat: 'Weapons', pilot: 'Pilot and on foot', game: 'Game and network', actions: 'Touch actions',
+  flight: 'Flight', ship: 'Ship', travel: 'Quantum and location', combat: 'Weapons', pilot: 'Pilot and on foot', game: 'Game and network',
+  alerts: 'Master caution', actions: 'Touch actions',
 };
 
 export function findView(blockId: string, viewId: string): { def: BlockDef; view: BlockView } | null {

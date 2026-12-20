@@ -1,4 +1,6 @@
-import { ACTION_PRESETS, BLOCKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
+import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/alerts';
+import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
+import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
 import { CELL, GAP, PAD, fits, gridFor, gridPx, newUid, place, reflow, type Layout, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
 import type { Settings } from '../../shared/settings';
@@ -151,7 +153,7 @@ function toast(text: string): void {
 
 // ---------- library ----------
 
-const CATEGORY_COLOR: Record<Category, string> = { flight: 'var(--cyan)', ship: 'var(--warn)', travel: 'var(--cyan)', combat: 'var(--bad)', pilot: 'var(--ok)', game: 'var(--muted)', actions: 'var(--ok)' };
+const CATEGORY_COLOR: Record<Category, string> = { flight: 'var(--cyan)', ship: 'var(--warn)', travel: 'var(--cyan)', combat: 'var(--bad)', pilot: 'var(--ok)', game: 'var(--muted)', alerts: 'var(--warn)', actions: 'var(--ok)' };
 
 function dragData(e: DragEvent, block: string, view: string, opts?: object): void {
   e.dataTransfer!.setData('application/x-hud-block', JSON.stringify({ block, view, opts }));
@@ -174,8 +176,9 @@ function renderLibrary(): void {
       items.push(...presets.map((p) => {
         const el = h('div', { class: 'lib-item', draggable: 'true', title: p.action },
           h('div', { class: 'name' }, icon(p.icon, 18, CATEGORY_COLOR[cat]), p.label));
-        el.addEventListener('dragstart', (e) => dragData(e, 'action', 'button', { action: p.action }));
-        el.addEventListener('dblclick', () => addBlock('action', 'button', { action: p.action }));
+        const opts = p.look ? { action: p.action, look: p.look } : { action: p.action };
+        el.addEventListener('dragstart', (e) => dragData(e, 'action', 'button', opts));
+        el.addEventListener('dblclick', () => addBlock('action', 'button', opts));
         return el;
       }));
       if (!q || 'other action'.includes(q)) {
@@ -378,6 +381,13 @@ function blockPanel(it: Placed): Node[] {
   nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Label' }), labelInput));
 
   if (def.action) nodes.push(...actionSettings(it));
+  if (def.action && it.view === 'button') nodes.push(lookPicker(it));
+  if (it.block === 'master') nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Cap style' }), h('div', { class: 'seg' },
+    ...([['aircraft', 'Aircraft'], ['space', 'Space']] as const).map(([id, label]) => h('button', {
+      class: `btn small${(it.opts?.look === 'space' ? 'space' : 'aircraft') === id ? ' on' : ''}`, text: label,
+      onclick: () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: id === 'space' ? 'space' : undefined }; }),
+    })))));
+  if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips'].includes(model.kind)) nodes.push(...blockLights(it));
   if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
 
   nodes.push(h('div', { class: 'row', style: 'margin-top:auto' },
@@ -406,6 +416,100 @@ function actionSettings(it: Placed): Node[] {
   nodes.push(h('div', { class: `note${live.settings.actionsEnabled ? '' : ' warn'}`, text: live.settings.actionsEnabled
     ? 'Tap this block on the HUD to send the action. The game also needs Game Telemetry Actions turned on, and it limits how often actions can be sent. Combat actions are not offered by the game.'
     : 'Touch actions are off. Turn them on under Connection (click an empty part of the display) to send actions to the game.' }));
+  return nodes;
+}
+
+function lookPicker(it: Placed): Node {
+  const sel = h('select', { 'aria-label': 'Button look' }) as HTMLSelectElement;
+  const cur = it.opts?.look ?? 'standard';
+  for (const [fam, label] of [['theme', 'Follows the block theme'], ['aircraft', 'Aircraft style'], ['space', 'Space style']] as const) {
+    const g = h('optgroup', { label });
+    for (const l of BUTTON_LOOKS.filter((x) => x.family === fam)) g.append(h('option', { value: l.id, text: l.name, selected: l.id === cur }));
+    sel.append(g);
+  }
+  sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: sel.value === 'standard' ? undefined : sel.value }; }));
+  return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Button look' }), sel,
+    h('div', { class: 'note', text: 'Switch to the Lever view for a gear handle, or Slider for slide to engage. Guarded switch and Hold ring suit hold-to-confirm actions like eject.' }));
+}
+
+/** One row per light state: a colour picker, plus a reset when reset is given. */
+function colourRows(p: Palette, own: Partial<Palette> | null, onPick: (k: LightState, c: string) => void, onReset?: (k: LightState) => void): Node {
+  return h('div', { class: 'lights' }, ...LIGHT_STATES.map((st) => {
+    const input = h('input', { type: 'color', value: p[st.id], 'aria-label': `${st.name} colour` }) as HTMLInputElement;
+    input.addEventListener('change', () => { if (isHex(input.value)) onPick(st.id, input.value); });
+    const isOwn = own ? isHex(own[st.id]) : false;
+    return h('div', { class: 'lightrow', title: st.use }, input,
+      h('div', { class: 'lightname' }, h('b', { text: st.name }), h('span', { text: own ? (isOwn ? 'own colour' : 'from global') : st.use })),
+      onReset && isOwn ? h('button', { class: 'btn small', text: 'Use global', onclick: () => onReset(st.id) }) : null);
+  }));
+}
+
+function blockLights(it: Placed): Node[] {
+  const own = it.opts?.lights;
+  const custom = !!own && Object.keys(own).length > 0;
+  const eff = effectivePalette(live.settings.lights?.palette, own);
+  const nodes: Node[] = [
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Light colours' }),
+    h('div', { class: 'seg' },
+      h('button', { class: `btn small${custom ? '' : ' on'}`, text: 'Use global', onclick: () => setItem(it.uid, (p) => { if (p.opts) delete p.opts.lights; }) }),
+      h('button', { class: `btn small${custom ? ' on' : ''}`, text: 'Custom for this block', onclick: () => { if (!custom) setItem(it.uid, (p) => { p.opts = { ...p.opts, lights: { on: eff.on } }; }); } })),
+  ];
+  if (custom) {
+    nodes.push(colourRows(eff, own!, (k, c) => setItem(it.uid, (p) => { p.opts = { ...p.opts, lights: { ...p.opts?.lights, [k]: c } }; }),
+      (k) => setItem(it.uid, (p) => { const l = { ...p.opts?.lights }; delete l[k]; p.opts = { ...p.opts, lights: Object.keys(l).length ? l : undefined }; })));
+  } else {
+    nodes.push(h('div', { class: 'note', text: 'This block uses the global light colours (General settings, click an empty part of the display).' }));
+  }
+  return nodes;
+}
+
+function lightsSettings(): Node[] {
+  const ls = live.settings.lights;
+  const pal = effectivePalette(ls?.palette);
+  const preset = h('select', { 'aria-label': 'Light colour preset' }) as HTMLSelectElement;
+  preset.append(...LIGHT_PRESETS.map((p) => h('option', { value: p.id, text: p.name, selected: ls?.preset === p.id })));
+  if (!LIGHT_PRESETS.some((p) => p.id === ls?.preset)) preset.append(h('option', { value: 'custom', text: 'Custom', selected: true }));
+  preset.addEventListener('change', () => {
+    const p = LIGHT_PRESETS.find((x) => x.id === preset.value);
+    if (p) commit((s) => { s.lights = { preset: p.id, palette: { ...p.palette } }; });
+  });
+  return [
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Light colours' }),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Preset' }), preset),
+    colourRows(pal, null, (k, c) => commit((s) => { s.lights = { preset: 'custom', palette: { ...pal, [k]: c } }; })),
+    h('div', { class: 'note', text: 'Used by every lamp on the HUD. Any block can have its own colours: select it and pick Custom under Light colours.' }),
+  ];
+}
+
+function alertSettings(): Node[] {
+  const setRule = (id: string, patch: Partial<AlertRuleConfig>) => commit((s) => {
+    const rule = ALERT_RULES.find((r) => r.id === id)!;
+    s.alerts = { ...s.alerts, [id]: { ...ruleConfig(rule, s.alerts), ...patch } };
+  });
+  const num = (id: string, key: 'a' | 'b', v: number | undefined, label: string, step: number) => {
+    const input = h('input', { type: 'number', step, value: v ?? '', placeholder: 'off', 'aria-label': label, style: 'width:76px' }) as HTMLInputElement;
+    input.addEventListener('change', () => setRule(id, { [key]: input.value === '' ? undefined : Number(input.value) }));
+    return h('label', { class: 'mini' }, h('span', { text: label }), input);
+  };
+  const nodes: Node[] = [h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Master caution rules' }),
+    h('div', { class: 'note', text: 'A rule that trips lights the caution or warning cap and makes it flash. Tap the cap to stop the flashing; it stays lit until the problem clears. Add the Master caution block from the library to see it.' })];
+  for (const [where, title] of [['ship', 'Ship'], ['you', 'You']] as const) {
+    nodes.push(h('span', { class: 'eyebrow', text: title }));
+    for (const rule of ALERT_RULES.filter((r) => r.where === where)) {
+      const cfg = ruleConfig(rule, live.settings.alerts);
+      const on = h('input', { type: 'checkbox', checked: cfg.enabled }) as HTMLInputElement;
+      on.addEventListener('change', () => setRule(rule.id, { enabled: on.checked }));
+      const step = rule.unit === '%' || rule.unit === 'm' ? 1 : 0.1;
+      const unit = rule.unit ? ` ${rule.unit}` : '';
+      const limits = !cfg.enabled ? null
+        : rule.kind === 'below' ? h('div', { class: 'row' }, num(rule.id, 'a', cfg.a, `Caution below${unit}`, step), rule.level === 'caution' ? null : num(rule.id, 'b', cfg.b, `Warning below${unit}`, step))
+        : rule.kind === 'above' ? h('div', { class: 'row' }, num(rule.id, 'a', cfg.a, `Caution above${unit}`, step), rule.level === 'caution' ? null : num(rule.id, 'b', cfg.b, `Warning above${unit}`, step))
+        : rule.kind === 'range' ? h('div', { class: 'row' }, num(rule.id, 'a', cfg.a, `Caution below${unit}`, step), num(rule.id, 'b', cfg.b, `Caution above${unit}`, step))
+        : null;
+      nodes.push(h('div', { class: 'rule' }, h('label', { class: 'check', title: rule.help }, on, rule.name,
+        rule.kind === 'flag' && rule.level ? h('span', { class: `lvl ${rule.level}`, text: rule.level }) : null), limits));
+    }
+  }
   return nodes;
 }
 
@@ -471,6 +575,8 @@ function generalPanel(): Node[] {
     h('div', { class: 'note', text: 'In Star Citizen: Options › Comms, FOIP, VR & Head Tracking › Game Telemetry. Turn it on and copy the passphrase here.' }),
     h('label', { class: 'check' }, acts, 'Send touch actions to the game'),
     h('div', { class: 'note', text: 'Touch actions also need Game Telemetry Actions turned on in the game. Combat actions are not available.' }),
+    ...lightsSettings(),
+    ...alertSettings(),
     h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Page' }),
     h('div', { class: 'row' },
       h('button', { class: 'btn small', text: 'Rename page', onclick: () => renamePage(layout().id) }),

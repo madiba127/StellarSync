@@ -1,5 +1,7 @@
 import type { BlockModel, Tone } from '../shared/blocks';
 import { CELL, GAP, type ThemeName } from '../shared/layout';
+import { DEFAULT_LIGHTS, paletteVars, type Palette } from '../shared/lights';
+import { renderLook } from './looks';
 
 export interface Theme {
   tile: string; bw: string; border: string; radius: string; clip: string; text: string; muted: string; accent: string;
@@ -43,10 +45,16 @@ export interface RenderCtx {
   uid: string;
   /** ms clock used to keep looping animations in phase across re-renders */
   now?: number;
+  /** indicator light colours for this block */
+  lights?: Palette;
 }
+
+const LOOK_KINDS = new Set(['button', 'master', 'panel', 'selector', 'alerts']);
 
 /** HTML for one block of w×h cells. */
 export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh: number, rc: RenderCtx): string {
+  const vars = paletteVars(rc.lights ?? DEFAULT_LIGHTS.palette);
+  if (LOOK_KINDS.has(b.kind)) return `<div style="display:contents;${vars}">${renderLook(b, cw, chh, rc.uid)}</div>`;
   const T = THEMES[themeName];
   const w = cw * CELL + (cw - 1) * GAP;
   const h = chh * CELL + (chh - 1) * GAP;
@@ -131,8 +139,9 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
     }
     case 'chips': {
       const chip = (c: NonNullable<BlockModel['items']>[number]) => {
-        const bg = c.state === 'on' ? T.onBg : c.state === 'warn' ? T.warn : c.state === 'bad' ? T.bad : T.track;
-        const fg = c.state === 'on' ? T.onFg : c.state === 'warn' || c.state === 'bad' ? '#000' : T.muted;
+        // indicator chips take the light palette: on, caution, warning
+        const bg = c.state === 'on' ? 'var(--l-on)' : c.state === 'warn' ? 'var(--l-caution)' : c.state === 'bad' ? 'var(--l-warning)' : T.track;
+        const fg = c.state === 'off' ? T.muted : '#000';
         const delay = c.flash ? `animation-delay:-${(((rc.now ?? Date.now()) % 900) / 1000).toFixed(2)}s;` : '';
         return `<div class="chip${c.flash ? ' flash' : ''}" style="${delay}display:flex;align-items:center;gap:6px;height:${b.chipH ?? 30}px;padding:0 8px;background:${bg};color:${fg};border-radius:${T.chipRadius};font:700 12px/1 Montserrat;letter-spacing:.06em;overflow:hidden;white-space:nowrap">${icon(c.icon, '14px')}${esc(c.label)}</div>`;
       };
@@ -172,7 +181,7 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
 
   const tag = b.tag ? `<span style="margin-left:auto;font:600 11px/1 'JetBrains Mono',monospace;letter-spacing:.1em;color:${tone(b.tagTone) || T.muted}">${esc(b.tag)}</span>` : '';
   const center = b.kind === 'holo' || b.kind === 'faces' || b.kind === 'ring' || b.kind === 'compass' || b.kind === 'toggle' || b.kind === 'arc';
-  return `<div class="blk t-${themeName}${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px;background:${T.tile};border:${T.bw} solid ${border};border-radius:${T.radius};clip-path:${T.clip};color:${T.text}">
+  return `<div class="blk t-${themeName}${b.idle ? ' idle' : ''}" style="${vars};width:${w}px;height:${h}px;background:${T.tile};border:${T.bw} solid ${border};border-radius:${T.radius};clip-path:${T.clip};color:${T.text}">
     <div class="head" style="justify-content:${T.labelAlign};padding:${T.headPad};background:${T.headBg};border-bottom:${T.headLine};font:${T.labelFont};letter-spacing:${T.labelSpacing};color:${labelColor}">
       ${icon(b.icon, '18px')}<span class="lbl">${esc(b.label)}</span>${tag}</div>
     <div class="body" style="align-items:${center ? 'center' : T.bodyAlign}">${body}</div></div>`;
