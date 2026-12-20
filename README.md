@@ -1,6 +1,6 @@
-# SC Telemetry HUD
+# StellarSync
 
-A building-block HUD for Star Citizen's Game Telemetry API. Every telemetry value is a block you place on a grid in the designer, and the HUD shows the layout full screen on the monitor you pick. It was made for the Corsair Xeneon Edge (2560 × 720 touchscreen), but works on any monitor or in a window.
+StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every telemetry value is a block you place on a grid in the designer, and the HUD shows the layout full screen on the monitor you pick. It was made for the Corsair Xeneon Edge (2560 × 720 touchscreen), but works on any monitor or in a window.
 
 > This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
 
@@ -34,7 +34,7 @@ npm test           # unit and integration tests
 npm run dist       # Windows installer and portable .exe in release/
 ```
 
-Settings and layouts are saved in `%APPDATA%/SC Telemetry HUD/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/SC Telemetry HUD/cache/ships/`.
+Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
 
 ## Privacy and data
 

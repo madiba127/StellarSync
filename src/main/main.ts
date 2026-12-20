@@ -85,7 +85,7 @@ const webPrefs = (role: string): Electron.WebPreferences => ({
 function openDesigner(): void {
   const primary = screen.getPrimaryDisplay();
   designer = new BrowserWindow({
-    title: 'HUD Designer · unofficial · for Star Citizen',
+    title: 'StellarSync Designer · unofficial · for Star Citizen',
     x: primary.workArea.x + 40, y: primary.workArea.y + 40,
     width: Math.min(1600, primary.workArea.width - 80), height: Math.min(980, primary.workArea.height - 80),
     backgroundColor: '#050e15',
@@ -109,7 +109,7 @@ function openHud(): void {
     return;
   }
   hud = new BrowserWindow({
-    title: 'SC Telemetry HUD',
+    title: 'StellarSync HUD',
     x: b.x, y: b.y, width: b.width, height: b.height,
     frame: settings.hudWindowed,
     fullscreen: !settings.hudWindowed,
