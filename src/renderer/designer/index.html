@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:">
+<title>HUD Designer · unofficial · for Star Citizen</title>
+<link rel="stylesheet" href="../blocks.css">
+<link rel="stylesheet" href="./designer.css">
+</head>
+<body>
+<header class="top">
+  <span class="ic i-ship brand-ic"></span>
+  <span class="brand">HUD Designer</span>
+  <span class="eyebrow faint">unofficial · for Star Citizen</span>
+  <span id="link" class="link"></span>
+</header>
+
+<section class="bar">
+  <label class="field"><span class="eyebrow">Output display</span><select id="display"></select></label>
+  <label class="check"><input type="checkbox" id="windowed"> In a window</label>
+  <button id="toggleHud" class="btn">Show HUD</button>
+  <div class="field"><span class="eyebrow">Theme</span><div id="themes" class="seg"></div></div>
+  <div class="field grow"><span class="eyebrow">Pages</span><div id="pages" class="seg"></div></div>
+</section>
+
+<main class="cols">
+  <aside class="lib">
+    <div class="row between"><span class="eyebrow accent">Blocks</span><span class="eyebrow faint">drag onto the display</span></div>
+    <input id="search" class="input" type="search" placeholder="Search blocks…" aria-label="Search blocks">
+    <div id="library"></div>
+  </aside>
+
+  <section class="canvas-wrap">
+    <div class="row between"><span id="canvasTitle" class="eyebrow light"></span><span id="canvasNote" class="eyebrow faint"></span></div>
+    <div id="frame"><div id="canvas"></div></div>
+    <p class="hint">Drag blocks to move them. Click a block to change its view, theme or action. Changes go to the HUD straight away.</p>
+  </section>
+
+  <aside id="panel" class="panel"></aside>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

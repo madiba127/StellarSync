@@ -1,0 +1,513 @@
+import { ACTION_PRESETS, BLOCKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
+import type { DisplayInfo, ShipArt } from '../../shared/bridge';
+import { CELL, GAP, PAD, fits, gridFor, gridPx, newUid, place, reflow, type Layout, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
+import type { Settings } from '../../shared/settings';
+import { Live, cellLeft } from '../live';
+
+type Attrs = Record<string, string | number | boolean | EventListener | undefined>;
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === false) continue;
+    if (typeof v === 'function') el.addEventListener(k.replace(/^on/, '').toLowerCase(), v);
+    else if (k === 'class') el.className = String(v);
+    else if (k === 'text') el.textContent = String(v);
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, String(v));
+  }
+  for (const c of kids) if (c) el.append(c);
+  return el;
+}
+const icon = (name: string, size = 18, color?: string) => h('span', { class: `ic i-${name}`, style: `width:${size}px;height:${size}px${color ? `;color:${color}` : ''}` });
+
+const live = await new Live().init();
+let displays: DisplayInfo[] = await window.hud.listDisplays();
+let selected: string | null = null;
+let hudShown = true;
+let rsiShips: { name: string; url: string; ctm: string | null }[] | null = null;
+let currentArt: ShipArt | null = null;
+
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('canvas');
+const frameEl = $('frame');
+
+// ---------- settings ----------
+
+let saveTimer: number | undefined;
+function commit(mutate: (s: Settings) => void): void {
+  const s = structuredClone(live.settings);
+  mutate(s);
+  if (JSON.stringify([s.shipImages, s.shipLinks, s.rsiHolograms]) !== JSON.stringify([live.settings.shipImages, live.settings.shipLinks, live.settings.rsiHolograms])) {
+    live.resetArt();
+    currentArt = null;
+  }
+  live.settings = s;
+  live.holdRemote = true;
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(async () => {
+    await window.hud.saveSettings(live.settings);
+    live.holdRemote = false;
+  }, 150);
+  renderAll();
+}
+
+const layout = (): Layout => live.layout;
+function mutateLayout(fn: (l: Layout) => void): void {
+  commit((s) => {
+    const l = s.layouts.find((x) => x.id === s.activeLayout) ?? s.layouts[0];
+    fn(l);
+  });
+}
+
+function hudDisplayInfo(): DisplayInfo | undefined {
+  const s = live.settings;
+  return displays.find((d) => d.id === s.hudDisplayId) ?? displays.find((d) => !d.primary) ?? displays[0];
+}
+
+// ---------- top bar ----------
+
+function renderLink(): void {
+  const l = live.link;
+  const el = $('link');
+  const color = l.status === 'connected' ? 'var(--ok)' : l.status === 'connecting' ? 'var(--warn)' : 'var(--bad)';
+  const text = l.status === 'connected' ? `● TELEMETRY LIVE · ${Math.round(l.rate ?? 0)} Hz` : `● ${l.status.toUpperCase()}`;
+  el.replaceChildren(
+    h('span', { style: `color:${color}`, text: window.hud.fake ? `${text} · FAKE GAME` : text }),
+    h('br'),
+    h('span', { style: 'color:var(--muted);font-weight:500', text: l.status === 'connected' ? `${live.settings.host}:${live.settings.port}` : l.message ?? `${live.settings.host}:${live.settings.port}` }),
+  );
+}
+
+function renderBar(): void {
+  const s = live.settings;
+  const sel = $('display') as HTMLSelectElement;
+  const cur = hudDisplayInfo();
+  sel.replaceChildren(...displays.map((d, i) => h('option', {
+    value: d.id, selected: d.id === cur?.id,
+    text: `Display ${i + 1}${d.primary ? ' · main' : ''} · ${d.width} × ${d.height}${d.label ? ` · ${d.label}` : ''}`,
+  })));
+  ($('windowed') as HTMLInputElement).checked = s.hudWindowed;
+  $('toggleHud').textContent = hudShown ? 'Hide HUD' : 'Show HUD';
+
+  const themes: [ThemeChoice, string][] = [['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space'], ['mixed', 'Mixed']];
+  $('themes').replaceChildren(...themes.map(([id, label]) => h('button', {
+    class: `btn${layout().theme === id ? ' on' : ''}`, text: label, title: id === 'mixed' ? 'Ship and action blocks use Tiles, pilot blocks use Terminal, the rest Deep Space' : undefined,
+    onclick: () => mutateLayout((l) => { l.theme = id; }),
+  })));
+
+  $('pages').replaceChildren(
+    ...s.layouts.map((l) => h('button', {
+      class: `btn${l.id === s.activeLayout ? ' on' : ''}`, text: l.name,
+      onclick: () => { selected = null; commit((x) => { x.activeLayout = l.id; }); },
+      ondblclick: () => renamePage(l.id),
+    })),
+    h('button', { class: 'btn', text: '+', title: 'Add a page', 'aria-label': 'Add a page', onclick: addPage }),
+  );
+}
+
+function addPage(): void {
+  const d = hudDisplayInfo();
+  const g = d ? gridFor(d.width, d.height) : { cols: 12, rows: 3 };
+  commit((s) => {
+    const id = newUid();
+    s.layouts.push({ id, name: `Page ${s.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: layout().theme, items: [] });
+    s.activeLayout = id;
+  });
+}
+
+function renamePage(id: string): void {
+  const l = live.settings.layouts.find((x) => x.id === id);
+  if (!l) return;
+  const btn = [...$('pages').children].find((c) => c.textContent === l.name) as HTMLElement | undefined;
+  const input = h('input', { type: 'text', value: l.name, 'aria-label': 'Page name', style: 'width:140px' }) as HTMLInputElement;
+  const done = () => commit((s) => { const x = s.layouts.find((y) => y.id === id); if (x && input.value.trim()) x.name = input.value.trim().slice(0, 30); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = l.name; input.blur(); } });
+  input.addEventListener('blur', done);
+  btn?.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+$('display').addEventListener('change', (e) => {
+  const id = Number((e.target as HTMLSelectElement).value);
+  const d = displays.find((x) => x.id === id);
+  if (!d) return;
+  const g = gridFor(d.width, d.height);
+  let dropped = 0;
+  commit((s) => {
+    s.hudDisplayId = id;
+    for (const l of s.layouts) dropped += reflow(l, g.cols, g.rows).length;
+  });
+  if (dropped) toast(`${dropped} block${dropped > 1 ? 's' : ''} did not fit on this display and were removed.`);
+});
+$('windowed').addEventListener('change', (e) => commit((s) => { s.hudWindowed = (e.target as HTMLInputElement).checked; }));
+$('toggleHud').addEventListener('click', () => { hudShown = !hudShown; void window.hud.showHud(hudShown); renderBar(); });
+
+function toast(text: string): void {
+  const t = h('div', { class: 'toast', role: 'status', text });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+// ---------- library ----------
+
+const CATEGORY_COLOR: Record<Category, string> = { flight: 'var(--cyan)', ship: 'var(--warn)', travel: 'var(--cyan)', combat: 'var(--bad)', pilot: 'var(--ok)', game: 'var(--muted)', actions: 'var(--ok)' };
+
+function dragData(e: DragEvent, block: string, view: string, opts?: object): void {
+  e.dataTransfer!.setData('application/x-hud-block', JSON.stringify({ block, view, opts }));
+  e.dataTransfer!.effectAllowed = 'copy';
+  const v = findView(block, view)!.view;
+  dragSize = { w: v.w, h: v.h };
+}
+let dragSize: { w: number; h: number } | null = null;
+
+function renderLibrary(): void {
+  const q = ($('search') as HTMLInputElement).value.trim().toLowerCase();
+  const cats = Object.keys(CATEGORY_LABEL) as Category[];
+  const out: Node[] = [];
+  for (const cat of cats) {
+    let defs = BLOCKS.filter((b) => b.category === cat && !b.action);
+    if (q) defs = defs.filter((b) => `${b.name} ${b.field}`.toLowerCase().includes(q));
+    const items: Node[] = defs.map((d) => libItem(d, cat));
+    if (cat === 'actions') {
+      const presets = ACTION_PRESETS.filter((p) => !q || `${p.label} ${p.action}`.toLowerCase().includes(q));
+      items.push(...presets.map((p) => {
+        const el = h('div', { class: 'lib-item', draggable: 'true', title: p.action },
+          h('div', { class: 'name' }, icon(p.icon, 18, CATEGORY_COLOR[cat]), p.label));
+        el.addEventListener('dragstart', (e) => dragData(e, 'action', 'button', { action: p.action }));
+        el.addEventListener('dblclick', () => addBlock('action', 'button', { action: p.action }));
+        return el;
+      }));
+      if (!q || 'other action'.includes(q)) {
+        const el = h('div', { class: 'lib-item', draggable: 'true', title: 'Any action the game offers' },
+          h('div', { class: 'name' }, icon('flightready', 18, CATEGORY_COLOR[cat]), 'Other action…'));
+        el.addEventListener('dragstart', (e) => dragData(e, 'action', 'button', { action: '' }));
+        el.addEventListener('dblclick', () => addBlock('action', 'button', { action: '' }));
+        items.push(el);
+      }
+    }
+    if (!items.length) continue;
+    out.push(h('div', { class: 'cat' }, h('h3', { text: `${CATEGORY_LABEL[cat]} · ${items.length}` }), ...items));
+  }
+  $('library').replaceChildren(...out);
+}
+
+function libItem(d: BlockDef, cat: Category): HTMLElement {
+  const first = d.views[0];
+  const viewIcon = first.render({}, live.ctx(), {}).icon ?? 'ship';
+  const el = h('div', { class: 'lib-item', draggable: 'true', title: d.field },
+    h('div', { class: 'name' }, icon(viewIcon, 18, CATEGORY_COLOR[cat]), d.name),
+    h('div', { class: 'views' }, ...d.views.map((v) => {
+      const chip = h('span', { class: 'view', draggable: 'true', text: `${v.name} ${v.w}×${v.h}`, title: `Drag the ${v.name} view, or double-click to add it` });
+      chip.addEventListener('dragstart', (e) => { e.stopPropagation(); dragData(e, d.id, v.id); });
+      chip.addEventListener('dblclick', (e) => { e.stopPropagation(); addBlock(d.id, v.id); });
+      return chip;
+    })));
+  el.addEventListener('dragstart', (e) => dragData(e, d.id, first.id));
+  el.addEventListener('dblclick', () => addBlock(d.id, first.id));
+  return el;
+}
+
+function addBlock(block: string, view: string, opts?: object, at?: { x: number; y: number }): void {
+  let added: Placed | null = null;
+  mutateLayout((l) => { added = place(l, block, view, at, opts); });
+  if (!added) toast('No room for that block. Move or remove blocks, or pick a smaller view.');
+  else { selected = (added as Placed).uid; renderAll(); }
+}
+
+$('search').addEventListener('input', renderLibrary);
+
+// ---------- canvas ----------
+
+let scale = 1;
+const cellAt = (clientX: number, clientY: number, w: number, hh: number) => {
+  const r = canvas.getBoundingClientRect();
+  const px = (clientX - r.left) / scale - PAD, py = (clientY - r.top) / scale - PAD;
+  return { x: Math.round(px / (CELL + GAP) - w / 2 + 0.5), y: Math.round(py / (CELL + GAP) - hh / 2 + 0.5) };
+};
+
+function ghost(at: { x: number; y: number; w: number; h: number } | null, ok = true): void {
+  canvas.querySelector('.ghost')?.remove();
+  if (!at) return;
+  canvas.append(h('div', {
+    class: `ghost${ok ? '' : ' bad'}`,
+    style: `left:${cellLeft(at.x)}px;top:${cellLeft(at.y)}px;width:${at.w * CELL + (at.w - 1) * GAP}px;height:${at.h * CELL + (at.h - 1) * GAP}px`,
+  }));
+}
+
+canvas.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types.includes('application/x-hud-block') || !dragSize) return;
+  e.preventDefault();
+  const at = { ...cellAt(e.clientX, e.clientY, dragSize.w, dragSize.h), ...dragSize };
+  ghost(at, fits(layout().items, at, layout().cols, layout().rows));
+});
+canvas.addEventListener('dragleave', () => ghost(null));
+canvas.addEventListener('drop', (e) => {
+  e.preventDefault();
+  ghost(null);
+  const raw = e.dataTransfer?.getData('application/x-hud-block');
+  if (!raw || !dragSize) return;
+  const { block, view, opts } = JSON.parse(raw);
+  addBlock(block, view, opts, cellAt(e.clientX, e.clientY, dragSize.w, dragSize.h));
+  dragSize = null;
+});
+
+const slots = new Map<string, { el: HTMLElement; html: string }>();
+let canvasKey = '';
+
+function layoutCanvas(): void {
+  const l = layout();
+  const { width, height } = gridPx(l.cols, l.rows);
+  const r = frameEl.getBoundingClientRect();
+  scale = Math.min((r.width - 16) / width, (r.height - 16) / height, 1);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  canvas.style.transform = `translate(${Math.max(8, (r.width - width * scale) / 2)}px, 8px) scale(${scale})`;
+  const d = hudDisplayInfo();
+  $('canvasTitle').textContent = `${l.name} · ${d ? `${d.width} × ${d.height}` : ''} · ${l.cols} × ${l.rows} grid · drawn at ${Math.round(scale * 100)}%`;
+  $('canvasNote').textContent = `${l.items.length} blocks`;
+}
+
+function buildCanvas(): void {
+  const l = layout();
+  canvas.replaceChildren();
+  slots.clear();
+  for (let x = 0; x < l.cols; x++) for (let y = 0; y < l.rows; y++) {
+    canvas.append(h('div', { class: 'gridcell', style: `left:${cellLeft(x)}px;top:${cellLeft(y)}px;width:${CELL}px;height:${CELL}px` }));
+  }
+  for (const it of l.items) {
+    const el = h('div', { class: `slot${it.uid === selected ? ' sel' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${findView(it.block, it.view)?.def.name ?? it.block}, select to edit`, style: `left:${cellLeft(it.x)}px;top:${cellLeft(it.y)}px` });
+    el.addEventListener('pointerdown', (e) => startMove(e, it));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { selected = it.uid; renderAll(); }
+      if (e.key === 'Delete' || e.key === 'Backspace') removeSelected(it.uid);
+    });
+    canvas.append(el);
+    slots.set(it.uid, { el, html: '' });
+  }
+  layoutCanvas();
+}
+
+function startMove(e: PointerEvent, it: Placed): void {
+  if (e.button !== 0) return;
+  const el = e.currentTarget as HTMLElement;
+  const start = { x: e.clientX, y: e.clientY };
+  let moved = false;
+  let target = { x: it.x, y: it.y };
+  el.setPointerCapture(e.pointerId);
+  const move = (ev: PointerEvent) => {
+    if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+    moved = true;
+    el.classList.add('dragging');
+    target = cellAt(ev.clientX, ev.clientY, it.w, it.h);
+    ghost({ ...target, w: it.w, h: it.h }, fits(layout().items, { ...target, w: it.w, h: it.h }, layout().cols, layout().rows, it.uid));
+  };
+  const up = () => {
+    el.removeEventListener('pointermove', move);
+    el.removeEventListener('pointerup', up);
+    el.classList.remove('dragging');
+    ghost(null);
+    if (!moved) { selected = it.uid; renderAll(); return; }
+    if (fits(layout().items, { ...target, w: it.w, h: it.h }, layout().cols, layout().rows, it.uid)) {
+      mutateLayout((l) => { const x = l.items.find((i) => i.uid === it.uid); if (x) Object.assign(x, target); });
+    }
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', up);
+}
+
+function drawCanvas(): void {
+  const l = layout();
+  const key = JSON.stringify([l.id, l.cols, l.rows, selected, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h])]);
+  if (key !== canvasKey) { canvasKey = key; buildCanvas(); }
+  const ctx = live.ctx();
+  for (const it of l.items) {
+    const s = slots.get(it.uid);
+    if (!s) continue;
+    const html = live.html(it, l, ctx);
+    if (html !== s.html) { s.el.innerHTML = html; s.html = html; }
+  }
+}
+
+// ---------- right panel ----------
+
+function removeSelected(uid: string): void {
+  mutateLayout((l) => { l.items = l.items.filter((i) => i.uid !== uid); });
+  selected = null;
+  renderAll();
+}
+
+function renderPanel(): void {
+  const panel = $('panel');
+  const it = layout().items.find((i) => i.uid === selected);
+  panel.replaceChildren(...(it ? blockPanel(it) : generalPanel()));
+}
+
+function setItem(uid: string, fn: (p: Placed) => void): void {
+  mutateLayout((l) => { const x = l.items.find((i) => i.uid === uid); if (x) fn(x); });
+}
+
+function blockPanel(it: Placed): Node[] {
+  const found = findView(it.block, it.view)!;
+  const def = found.def;
+  const model = live.model(it);
+  const nodes: Node[] = [
+    h('div', { class: 'row between' }, h('span', { class: 'eyebrow accent', text: 'Block settings' }), h('button', { class: 'btn small', text: 'Done', onclick: () => { selected = null; renderAll(); } })),
+    h('h2', {}, icon(model?.icon ?? 'ship', 28, '#fff'), def.action ? (it.opts?.label || ACTION_PRESETS.find((p) => p.action === it.opts?.action)?.label || 'Touch action') : def.name),
+    h('div', { class: 'src', text: def.field }),
+  ];
+  if (def.views.length > 1) {
+    nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'View' }), h('div', { class: 'seg' }, ...def.views.map((v) => h('button', {
+      class: `btn small${v.id === it.view ? ' on' : ''}`, text: `${v.name} ${v.w}×${v.h}`,
+      onclick: () => {
+        const others = layout().items.filter((o) => o.uid !== it.uid);
+        const cand = { x: it.x, y: it.y, w: v.w, h: v.h };
+        if (!fits(others, cand, layout().cols, layout().rows)) return toast(`The ${v.name} view needs ${v.w}×${v.h} cells and does not fit here. Move the block first.`);
+        setItem(it.uid, (p) => { p.view = v.id; p.w = v.w; p.h = v.h; });
+      },
+    })))));
+  }
+  const themes: [ThemeName | undefined, string][] = [[undefined, 'Page theme'], ['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space']];
+  nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Block theme' }), h('div', { class: 'seg' }, ...themes.map(([id, label]) => h('button', {
+    class: `btn small${it.theme === id ? ' on' : ''}`, text: label,
+    onclick: () => setItem(it.uid, (p) => { if (id) p.theme = id; else delete p.theme; }),
+  })))));
+
+  const labelInput = h('input', { type: 'text', value: it.opts?.label ?? '', placeholder: model?.label ?? '', 'aria-label': 'Label' }) as HTMLInputElement;
+  labelInput.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, label: labelInput.value.trim() || undefined }; }));
+  nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Label' }), labelInput));
+
+  if (def.action) nodes.push(...actionSettings(it));
+  if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
+
+  nodes.push(h('div', { class: 'row', style: 'margin-top:auto' },
+    h('button', { class: 'btn', style: 'flex:1', text: 'Duplicate', onclick: () => addBlock(it.block, it.view, it.opts) }),
+    h('button', { class: 'btn danger', style: 'flex:1', text: 'Remove', onclick: () => removeSelected(it.uid) })));
+  return nodes;
+}
+
+function actionSettings(it: Placed): Node[] {
+  const sel = h('select', { 'aria-label': 'Game action' }) as HTMLSelectElement;
+  const acts = live.actions.length ? live.actions : ACTION_PRESETS.map((p) => ({ action_name: p.action, category: 'preset', holdable: false, label: p.label, hold_to_confirm: false }));
+  const groups = new Map<string, HTMLOptGroupElement>();
+  sel.append(h('option', { value: '', text: 'Pick an action…', selected: !it.opts?.action }));
+  for (const a of acts) {
+    let g = groups.get(a.category);
+    if (!g) { g = h('optgroup', { label: a.category.replace(/_/g, ' ') }); groups.set(a.category, g); sel.append(g); }
+    g.append(h('option', { value: a.action_name, selected: a.action_name === it.opts?.action, text: `${a.label ?? a.action_name}${a.hold_to_confirm ? ' (hold to confirm)' : ''}` }));
+  }
+  sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, action: sel.value }; }));
+  const nodes: Node[] = [h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Game action' }), sel)];
+  if (live.actions.find((a) => a.action_name === it.opts?.action)?.holdable) {
+    const hold = h('input', { type: 'number', min: 0, max: 10000, step: 100, value: it.opts?.holdMs ?? 0, 'aria-label': 'Hold for milliseconds' }) as HTMLInputElement;
+    hold.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, holdMs: Math.max(0, Math.min(10000, Number(hold.value) || 0)) || undefined }; }));
+    nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Hold (ms, 0 = tap)' }), hold));
+  }
+  nodes.push(h('div', { class: `note${live.settings.actionsEnabled ? '' : ' warn'}`, text: live.settings.actionsEnabled
+    ? 'Tap this block on the HUD to send the action. The game also needs Game Telemetry Actions turned on, and it limits how often actions can be sent. Combat actions are not offered by the game.'
+    : 'Touch actions are off. Turn them on under Connection (click an empty part of the display) to send actions to the game.' }));
+  return nodes;
+}
+
+function shipSettings(): Node[] {
+  const v = live.frame.vehicle?.state;
+  const nodes: Node[] = [h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Ship picture' })];
+  const rsiToggle = h('input', { type: 'checkbox', checked: live.settings.rsiHolograms }) as HTMLInputElement;
+  rsiToggle.addEventListener('change', () => commit((s) => { s.rsiHolograms = rsiToggle.checked; }));
+  nodes.push(h('label', { class: 'check' }, rsiToggle, 'Draw holograms from RSI ship models'));
+  if (!v?.class_name) {
+    nodes.push(h('div', { class: 'note', text: 'Sit in a ship to set its picture. The app downloads the ship\'s model from the RSI website the first time, draws it from above and keeps it. You can use your own picture instead: a top-down view, nose up, light on a dark or transparent background.' }));
+    return nodes;
+  }
+  const cls = v.class_name;
+  const pic = h('div', { class: 'pic' });
+  const info = h('div', { class: 'src' });
+  const refresh = (a: ShipArt) => {
+    currentArt = a;
+    pic.replaceChildren(a.url ? h('img', { src: a.url, alt: `${v.name} from above` }) : icon('ship', 48, 'var(--faint)'));
+    info.textContent = `${v.name} (${cls}) · ${a.source === 'player' ? 'your picture' : a.source === 'rsi' ? `RSI model${a.note ? `: ${a.note}` : ''}` : a.note ?? 'no picture'}`;
+  };
+  if (currentArt?.className === cls) refresh(currentArt);
+  window.hud.shipArt(cls).then(refresh);
+  nodes.push(h('div', { class: 'shipart' }, pic, info));
+  nodes.push(h('div', { class: 'row' },
+    h('button', { class: 'btn small', text: 'Use my picture…', onclick: async () => { refresh(await window.hud.pickShipImage(cls)); live.resetArt(); } }),
+    live.settings.shipImages[cls] ? h('button', { class: 'btn small', text: 'Remove my picture', onclick: async () => { refresh(await window.hud.clearShipImage(cls)); live.resetArt(); } }) : null));
+
+  const pick = h('select', { 'aria-label': 'Which RSI ship this is' }) as HTMLSelectElement;
+  pick.append(h('option', { value: '', text: 'Match automatically', selected: !live.settings.shipLinks[cls] }));
+  const fill = () => {
+    for (const s of rsiShips ?? []) if (s.ctm) pick.append(h('option', { value: s.url, text: s.name, selected: live.settings.shipLinks[cls] === s.url }));
+  };
+  if (rsiShips) fill();
+  else window.hud.rsiShips().then((l) => { rsiShips = l; fill(); });
+  pick.addEventListener('change', () => commit((s) => {
+    if (pick.value) s.shipLinks = { ...s.shipLinks, [cls]: pick.value };
+    else { const { [cls]: _x, ...rest } = s.shipLinks; s.shipLinks = rest; }
+  }));
+  nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'RSI ship model' }), pick));
+  return nodes;
+}
+
+function generalPanel(): Node[] {
+  const s = live.settings;
+  const host = h('input', { type: 'text', value: s.host, 'aria-label': 'Host' }) as HTMLInputElement;
+  const port = h('input', { type: 'number', value: s.port, min: 1, max: 65535, 'aria-label': 'Port' }) as HTMLInputElement;
+  const pass = h('input', { type: 'password', value: s.passphrase, placeholder: 'from the game', 'aria-label': 'Passphrase', autocomplete: 'off' }) as HTMLInputElement;
+  const save = () => commit((x) => { x.host = host.value.trim() || '127.0.0.1'; x.port = Number(port.value) || 2942; x.passphrase = pass.value; });
+  for (const el of [host, port, pass]) el.addEventListener('change', save);
+  const acts = h('input', { type: 'checkbox', checked: s.actionsEnabled }) as HTMLInputElement;
+  acts.addEventListener('change', () => commit((x) => { x.actionsEnabled = acts.checked; }));
+
+  const nodes: Node[] = [
+    h('span', { class: 'eyebrow accent', text: 'Connection' }),
+    window.hud.fake ? h('div', { class: 'note warn', text: 'Demo mode: the data comes from a built-in fake game, not Star Citizen.' }) : null,
+    h('div', { class: 'row' }, h('label', { class: 'group', style: 'flex:1' }, h('span', { class: 'eyebrow', text: 'Host' }), host), h('label', { class: 'group', style: 'width:110px' }, h('span', { class: 'eyebrow', text: 'Port' }), port)),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Passphrase' }), pass),
+    h('div', { class: 'note', text: 'In Star Citizen: Options › Comms, FOIP, VR & Head Tracking › Game Telemetry. Turn it on and copy the passphrase here.' }),
+    h('label', { class: 'check' }, acts, 'Send touch actions to the game'),
+    h('div', { class: 'note', text: 'Touch actions also need Game Telemetry Actions turned on in the game. Combat actions are not available.' }),
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Page' }),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', text: 'Rename page', onclick: () => renamePage(layout().id) }),
+      h('button', { class: 'btn small', text: 'Clear page', onclick: () => mutateLayout((l) => { l.items = []; }) }),
+      s.layouts.length > 1 ? h('button', { class: 'btn small danger', text: 'Delete page', onclick: () => commit((x) => { x.layouts = x.layouts.filter((l) => l.id !== x.activeLayout); x.activeLayout = x.layouts[0].id; }) }) : null),
+    h('p', { class: 'hint', text: 'This app is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.' }),
+  ].filter(Boolean) as Node[];
+  return nodes;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.target === canvas || (e.target as HTMLElement).classList.contains('gridcell')) { selected = null; renderAll(); }
+});
+addEventListener('keydown', (e) => {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !(e.target instanceof HTMLInputElement)) removeSelected(selected);
+});
+
+// ---------- loop ----------
+
+let lastVehicle = '';
+function renderAll(): void {
+  renderBar();
+  renderLink();
+  renderPanel();
+  drawCanvas();
+  layoutCanvas();
+}
+
+let queued = false;
+live.onChange(() => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    renderLink();
+    drawCanvas();
+    const v = live.frame.vehicle?.state?.class_name ?? '';
+    if (v !== lastVehicle) { lastVehicle = v; renderPanel(); }
+  });
+});
+window.hud.onSettings(async () => { displays = await window.hud.listDisplays(); renderAll(); });
+addEventListener('resize', layoutCanvas);
+renderLibrary();
+renderAll();

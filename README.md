@@ -1,1 +1,61 @@
-# sc-telemetry-hud
+# SC Telemetry HUD
+
+A building-block HUD for Star Citizen's Game Telemetry API. Every telemetry value is a block you place on a grid in the designer, and the HUD shows the layout full screen on the monitor you pick. It was made for the Corsair Xeneon Edge (2560 × 720 touchscreen), but works on any monitor or in a window.
+
+> This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
+
+## What it does
+
+- **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and keep several pages.
+- **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
+- **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Any block can override the page theme.
+- **Every telemetry field** has at least one block: flight instruments, assists, gear, ship health, shields, power, warning lights, master mode, quantum travel, location, weapons, countermeasures, vitals, environment, contract, game performance and network.
+- **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. The first time you fly a ship, the app downloads that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. Nothing is bundled. You can use your own picture for any ship instead, and pick the right RSI model if the automatic match is wrong.
+- **Touch actions**: tap a block on the HUD to send a game action (gear, lights, doors, power, master mode, flight assists and more). Dangerous ones (eject, self destruct) need a 1.5 second hold.
+
+## Set up the game
+
+1. In Star Citizen open **Options › Comms, FOIP, VR & Head Tracking › Game Telemetry** and turn it on.
+2. Copy the passphrase shown there into the designer's **Connection** panel (click an empty part of the display preview to see it).
+3. For touch actions, also turn on **Game Telemetry Actions** in the game and tick **Send touch actions to the game** in the designer. The game only allows non-combat actions and limits how often they can be sent.
+
+The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
+
+## Run it
+
+Needs [Node.js](https://nodejs.org) 22 or newer.
+
+```sh
+npm install
+npm start          # build and run against the game
+npm run demo       # build and run against a built-in fake game (no Star Citizen needed)
+npm run fake-game  # run only the fake game on port 2942, passphrase "demo"
+npm test           # unit and integration tests
+npm run dist       # Windows installer and portable .exe in release/
+```
+
+Settings and layouts are saved in `%APPDATA%/SC Telemetry HUD/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/SC Telemetry HUD/cache/ships/`.
+
+## Privacy and data
+
+- Telemetry stays on your PC. The app reads it from the game on `127.0.0.1` and sends it nowhere else.
+- The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, when **Draw holograms from RSI ship models** is on. You can turn that off in the designer.
+- Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
+- Support and privacy contact: open an issue on this repository.
+
+## How it is built
+
+| Path | What |
+| --- | --- |
+| `proto/` | The Game Telemetry API `.proto` files, from CIG's StarDeck plugin repository |
+| `src/main/telemetry.ts` | gRPC client: keeps one telemetry stream open, reconnects, sends actions |
+| `src/main/ships.ts`, `src/main/ctm.ts` | RSI ship list, model download, OpenCTM decoding and the top-down render |
+| `src/shared/blocks.ts` | Every block: which fields it reads and what it shows |
+| `src/shared/layout.ts` | The grid, placing blocks, fitting layouts to another display |
+| `src/renderer/render.ts` | Draws a block in a theme |
+| `src/renderer/hud`, `src/renderer/designer` | The two windows |
+| `src/mock/` | A fake game that speaks the real protocol, for demos and tests |
+
+## Licences
+
+See [NOTICE.md](NOTICE.md). In short: the Star Citizen icons and the `.proto` files are Cloud Imperium Games material used under their terms, which allow free, non-commercial Star Citizen projects only. Don't sell this app or put features behind a paywall.

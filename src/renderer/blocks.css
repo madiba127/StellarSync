@@ -1,0 +1,71 @@
+@import '@fontsource/montserrat/latin-500.css';
+@import '@fontsource/montserrat/latin-600.css';
+@import '@fontsource/montserrat/latin-700.css';
+@import '@fontsource/montserrat/latin-800.css';
+@import '@fontsource/bai-jamjuree/latin-400.css';
+@import '@fontsource/bai-jamjuree/latin-500.css';
+@import '@fontsource/bai-jamjuree/latin-600.css';
+@import '@fontsource/bai-jamjuree/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-600.css';
+
+/* Star Citizen UI icons by Cloud Imperium Games, see icons/LICENSE.md. Drawn with currentColor. */
+.ic{display:inline-block;background:currentColor;flex:none;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat}
+.i-armistice{--m:url('./icons/sc-armistice.svg')}
+.i-cm{--m:url('./icons/sc-cm.svg')}
+.i-crime{--m:url('./icons/sc-crime.svg')}
+.i-decouple{--m:url('./icons/sc-decouple.svg')}
+.i-doorclosed{--m:url('./icons/sc-doorclosed.svg')}
+.i-doorlock{--m:url('./icons/sc-doorlock.svg')}
+.i-dooropen{--m:url('./icons/sc-dooropen.svg')}
+.i-esp{--m:url('./icons/sc-esp.svg')}
+.i-flightready{--m:url('./icons/sc-flightready.svg')}
+.i-gear{--m:url('./icons/sc-gear.svg')}
+.i-gravity{--m:url('./icons/sc-gravity.svg')}
+.i-gsafe{--m:url('./icons/sc-gsafe.svg')}
+.i-health{--m:url('./icons/sc-health.svg')}
+.i-helmet{--m:url('./icons/sc-helmet.svg')}
+.i-hunger{--m:url('./icons/sc-hunger.svg')}
+.i-lights{--m:url('./icons/sc-lights.svg')}
+.i-limiter{--m:url('./icons/sc-limiter.svg')}
+.i-location{--m:url('./icons/sc-location.svg')}
+.i-m_flight{--m:url('./icons/sc-m_flight.svg')}
+.i-m_guns{--m:url('./icons/sc-m_guns.svg')}
+.i-m_mining{--m:url('./icons/sc-m_mining.svg')}
+.i-m_missile{--m:url('./icons/sc-m_missile.svg')}
+.i-m_qnav{--m:url('./icons/sc-m_qnav.svg')}
+.i-m_refuel{--m:url('./icons/sc-m_refuel.svg')}
+.i-m_salvage{--m:url('./icons/sc-m_salvage.svg')}
+.i-m_scan{--m:url('./icons/sc-m_scan.svg')}
+.i-nav{--m:url('./icons/sc-nav.svg')}
+.i-oxygen{--m:url('./icons/sc-oxygen.svg')}
+.i-ping{--m:url('./icons/sc-ping.svg')}
+.i-power{--m:url('./icons/sc-power.svg')}
+.i-powerplant{--m:url('./icons/sc-powerplant.svg')}
+.i-prox{--m:url('./icons/sc-prox.svg')}
+.i-qdrive{--m:url('./icons/sc-qdrive.svg')}
+.i-radiation{--m:url('./icons/sc-radiation.svg')}
+.i-reset{--m:url('./icons/sc-reset.svg')}
+.i-scm{--m:url('./icons/sc-scm.svg')}
+.i-shield{--m:url('./icons/sc-shield.svg')}
+.i-ship{--m:url('./icons/sc-ship.svg')}
+.i-stability{--m:url('./icons/sc-stability.svg')}
+.i-starmap{--m:url('./icons/sc-starmap.svg')}
+.i-temp{--m:url('./icons/sc-temp.svg')}
+.i-thirst{--m:url('./icons/sc-thirst.svg')}
+.i-thrust{--m:url('./icons/sc-thrust.svg')}
+.i-vtol{--m:url('./icons/sc-vtol.svg')}
+.i-weapons{--m:url('./icons/sc-weapons.svg')}
+
+.blk{box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;position:relative;font-family:'Bai Jamjuree',sans-serif;user-select:none}
+.blk .head{display:flex;align-items:center;gap:8px;text-transform:uppercase;flex:none;min-width:0}
+.blk .head .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk .body{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:10px 14px 12px}
+.blk.idle .body{opacity:.55}
+.chip.flash{animation:flash .9s steps(2,start) infinite}
+@keyframes flash{to{opacity:.35}}
+@keyframes holospin{to{transform:rotate(360deg)}}
+@keyframes holoscan{0%{transform:translateY(-70px)}100%{transform:translateY(70px)}}
+.blk .spin{transform-origin:0 0;animation:holospin 24s linear infinite}
+.blk .scan{animation:holoscan 3.2s ease-in-out infinite alternate}
+@media (prefers-reduced-motion: reduce){.blk .spin,.blk .scan,.chip.flash{animation:none}}

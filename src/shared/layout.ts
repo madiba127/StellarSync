@@ -1,0 +1,135 @@
+import { BLOCKS, findView, type BlockOptions, type Category } from './blocks';
+
+export type ThemeName = 'terminal' | 'tiles' | 'deepspace';
+export type ThemeChoice = ThemeName | 'mixed';
+
+export interface Placed {
+  uid: string;
+  block: string;
+  view: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  opts?: BlockOptions;
+  /** per-block theme override */
+  theme?: ThemeName;
+}
+
+export interface Layout {
+  id: string;
+  name: string;
+  cols: number;
+  rows: number;
+  theme: ThemeChoice;
+  items: Placed[];
+}
+
+/** Nominal cell size and gap, in CSS pixels, before the grid is scaled to fit the screen. */
+export const CELL = 200;
+export const GAP = 12;
+export const PAD = 12;
+
+/** The grid that fits a screen of this size with cells close to CELL px. */
+export function gridFor(width: number, height: number): { cols: number; rows: number } {
+  const fit = (px: number) => Math.max(1, Math.floor((px - 2 * PAD + GAP) / (CELL + GAP)));
+  return { cols: fit(width), rows: fit(height) };
+}
+
+/** Pixel size of the unscaled grid. */
+export function gridPx(cols: number, rows: number): { width: number; height: number } {
+  return { width: cols * CELL + (cols - 1) * GAP + 2 * PAD, height: rows * CELL + (rows - 1) * GAP + 2 * PAD };
+}
+
+export const MIXED: Record<Category, ThemeName> = {
+  flight: 'deepspace', ship: 'tiles', travel: 'deepspace', combat: 'deepspace', pilot: 'terminal', game: 'deepspace', actions: 'tiles',
+};
+
+export function themeFor(item: Placed, layout: Pick<Layout, 'theme'>): ThemeName {
+  if (item.theme) return item.theme;
+  if (layout.theme !== 'mixed') return layout.theme;
+  const def = BLOCKS.find((b) => b.id === item.block);
+  return def ? MIXED[def.category] : 'deepspace';
+}
+
+const overlaps = (a: Pick<Placed, 'x' | 'y' | 'w' | 'h'>, b: Pick<Placed, 'x' | 'y' | 'w' | 'h'>) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+export function fits(items: Placed[], cand: Pick<Placed, 'x' | 'y' | 'w' | 'h'>, cols: number, rows: number, ignoreUid?: string): boolean {
+  if (cand.x < 0 || cand.y < 0 || cand.x + cand.w > cols || cand.y + cand.h > rows) return false;
+  return !items.some((it) => it.uid !== ignoreUid && overlaps(it, cand));
+}
+
+/**
+ * First free spot. On short, wide grids (the Edge is 12×3) it fills column by column so related blocks stay
+ * side by side; on taller grids it fills row by row.
+ */
+export function findSpot(items: Placed[], w: number, h: number, cols: number, rows: number): { x: number; y: number } | null {
+  const free = (x: number, y: number) => fits(items, { x, y, w, h }, cols, rows);
+  if (rows <= 3) {
+    for (let x = 0; x + w <= cols; x++) for (let y = 0; y + h <= rows; y++) if (free(x, y)) return { x, y };
+  } else {
+    for (let y = 0; y + h <= rows; y++) for (let x = 0; x + w <= cols; x++) if (free(x, y)) return { x, y };
+  }
+  return null;
+}
+
+let counter = 0;
+export const newUid = () => `b${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+export function place(layout: Layout, block: string, view: string, at?: { x: number; y: number }, opts?: BlockOptions): Placed | null {
+  const found = findView(block, view);
+  if (!found) return null;
+  const { w, h } = found.view;
+  const spot = at && fits(layout.items, { ...at, w, h }, layout.cols, layout.rows) ? at : findSpot(layout.items, w, h, layout.cols, layout.rows);
+  if (!spot) return null;
+  const item: Placed = { uid: newUid(), block, view, ...spot, w, h, ...(opts ? { opts } : {}) };
+  layout.items.push(item);
+  return item;
+}
+
+/** Drop items that no longer fit (e.g. after a smaller screen was picked) and unknown blocks. Returns how many were removed. */
+export function normalise(layout: Layout): number {
+  const kept: Placed[] = [];
+  for (const it of layout.items) {
+    if (!findView(it.block, it.view)) continue;
+    if (fits(kept, it, layout.cols, layout.rows)) kept.push(it);
+  }
+  const removed = layout.items.length - kept.length;
+  layout.items = kept;
+  return removed;
+}
+
+/** A sensible first layout for the Xeneon Edge's 12×3 grid, or any other grid. */
+export function defaultLayout(cols: number, rows: number): Layout {
+  const l: Layout = { id: 'default', name: 'Flight', cols, rows, theme: 'deepspace', items: [] };
+  const wanted: [string, string, BlockOptions?][] = [
+    ['shields', 'holo'], ['speed', 'digits'], ['heading', 'compass'], ['hull', 'digits'], ['boost', 'ring'],
+    ['hydrogen', 'ring'], ['quantum_fuel', 'ring'], ['annunciators', 'panel'], ['master_mode', 'selector'],
+    ['qt', 'summary'], ['g_meter', 'digits'], ['vsi', 'zero'], ['radar_altitude', 'digits'], ['vitals', 'list'],
+    ['action', 'button', { action: 'v_toggle_landing_system' }], ['action', 'button', { action: 'v_lights' }],
+    ['action', 'button', { action: 'v_toggle_all_doors' }], ['link', 'chips'],
+  ];
+  for (const [b, v, o] of wanted) place(l, b, v, undefined, o);
+  return l;
+}
+
+/**
+ * Fit a layout to a new grid size (another display was picked). Blocks keep their place when they still fit,
+ * otherwise they move to the first free spot. Returns the blocks that found no room.
+ */
+export function reflow(layout: Layout, cols: number, rows: number): Placed[] {
+  const keep: Placed[] = [];
+  const move: Placed[] = [];
+  for (const it of layout.items) (fits(keep, it, cols, rows) ? keep : move).push(it);
+  const dropped: Placed[] = [];
+  for (const it of move) {
+    const spot = findSpot(keep, it.w, it.h, cols, rows);
+    if (spot) keep.push({ ...it, ...spot });
+    else dropped.push(it);
+  }
+  layout.cols = cols;
+  layout.rows = rows;
+  layout.items = keep;
+  return dropped;
+}

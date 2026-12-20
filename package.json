@@ -1,0 +1,62 @@
+{
+  "name": "sc-telemetry-hud",
+  "productName": "SC Telemetry HUD",
+  "version": "0.1.0",
+  "author": "madiba127",
+  "description": "Unofficial building-block HUD for Star Citizen's Game Telemetry API, made for side screens like the Corsair Xeneon Edge.",
+  "private": true,
+  "license": "SEE LICENSE IN NOTICE.md",
+  "main": "dist/main/main/main.js",
+  "scripts": {
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:main && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "fake-game": "npm run build:main && node dist/main/mock/cli.js",
+    "demo": "npm run build && electron . --fake-game",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win portable nsis",
+    "dist:dir": "npm run build && electron-builder --win --dir"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1"
+  },
+  "devDependencies": {
+    "@fontsource/bai-jamjuree": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@types/node": "^22.20.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "build": {
+    "appId": "io.github.madiba127.sc-telemetry-hud",
+    "productName": "SC Telemetry HUD",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "proto/**/*",
+      "vendor/**/*",
+      "package.json",
+      "NOTICE.md",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
