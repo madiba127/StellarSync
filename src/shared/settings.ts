@@ -16,7 +16,7 @@ export interface Settings {
   shipImages: Record<string, string>;
   /** class_name -> RSI ship page path (e.g. /pledge/ships/gladius/Gladius), for the hologram download */
   shipLinks: Record<string, string>;
-  /** download ship models from robertsspaceindustries.com to draw holograms */
+  /** download ship models from robertsspaceindustries.com to draw holograms; off until the player turns it on */
   rsiHolograms: boolean;
 }
 
@@ -29,5 +29,5 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
   actionsEnabled: false,
   shipImages: {},
   shipLinks: {},
-  rsiHolograms: true,
+  rsiHolograms: false,
 };

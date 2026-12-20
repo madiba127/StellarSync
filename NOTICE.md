@@ -16,4 +16,4 @@ Star Citizen®, Roberts Space Industries® and Cloud Imperium® are registered t
 
 ## Ship models
 
-Ship holograms are made on the player's own PC from the 3D models that the RSI website's holo-viewer serves. The app downloads a model only when that ship is flown, and keeps the picture it draws in the player's own app data folder. This project does not include or redistribute any ship art.
+Ship holograms are made on the player's own PC from the 3D models that the RSI website's holo-viewer serves. This download is off until the player turns it on. The app then downloads a model only when that ship is flown, and keeps the picture it draws in the player's own app data folder. This project does not include or redistribute any ship art.

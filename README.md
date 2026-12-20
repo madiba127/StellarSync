@@ -10,7 +10,7 @@ A building-block HUD for Star Citizen's Game Telemetry API. Every telemetry valu
 - **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
 - **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Any block can override the page theme.
 - **Every telemetry field** has at least one block: flight instruments, assists, gear, ship health, shields, power, warning lights, master mode, quantum travel, location, weapons, countermeasures, vitals, environment, contract, game performance and network.
-- **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. The first time you fly a ship, the app downloads that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. Nothing is bundled. You can use your own picture for any ship instead, and pick the right RSI model if the automatic match is wrong.
+- **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. Use your own top-down picture for any ship, or tick **Download ship models from the RSI website** in the designer: the first time you fly a ship, the app then gets that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. That download is off until you turn it on, because the RSI site is not an official interface for tools. Nothing is bundled. Without either, a generic ship shape is drawn.
 - **Touch actions**: tap a block on the HUD to send a game action (gear, lights, doors, power, master mode, flight assists and more). Dangerous ones (eject, self destruct) need a 1.5 second hold.
 
 ## Set up the game
@@ -39,7 +39,7 @@ Settings and layouts are saved in `%APPDATA%/SC Telemetry HUD/settings.json`. Do
 ## Privacy and data
 
 - Telemetry stays on your PC. The app reads it from the game on `127.0.0.1` and sends it nowhere else.
-- The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, when **Draw holograms from RSI ship models** is on. You can turn that off in the designer.
+- The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, and only if you turn on **Download ship models from the RSI website** in the designer. It is off by default.
 - Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
 - Support and privacy contact: open an issue on this repository.
 

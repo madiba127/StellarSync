@@ -177,7 +177,7 @@ function registerIpc(): void {
     saveSettings({ ...settings, shipImages: rest });
     return artFor(className);
   });
-  ipcMain.handle('ships:rsi', () => shipArt.ships().catch(() => []));
+  ipcMain.handle('ships:rsi', () => (settings.rsiHolograms ? shipArt.ships().catch(() => []) : []));
   ipcMain.handle('hud:show', (_e, show: boolean) => {
     if (show) openHud();
     else hud?.close();

@@ -414,9 +414,12 @@ function shipSettings(): Node[] {
   const nodes: Node[] = [h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Ship picture' })];
   const rsiToggle = h('input', { type: 'checkbox', checked: live.settings.rsiHolograms }) as HTMLInputElement;
   rsiToggle.addEventListener('change', () => commit((s) => { s.rsiHolograms = rsiToggle.checked; }));
-  nodes.push(h('label', { class: 'check' }, rsiToggle, 'Draw holograms from RSI ship models'));
+  nodes.push(h('label', { class: 'check' }, rsiToggle, 'Download ship models from the RSI website'));
+  nodes.push(h('div', { class: 'note', text: live.settings.rsiHolograms
+    ? 'The app gets each ship\'s model from the holo-viewer on robertsspaceindustries.com the first time you fly it, draws it from above on this PC and keeps the picture here. Nothing is shared.'
+    : 'Off. When on, the app gets each ship\'s model from the holo-viewer on robertsspaceindustries.com the first time you fly it and draws the hologram on this PC. These downloads are not an official interface for tools, so it is your choice. Until then the generic ship shape, or your own picture, is used.' }));
   if (!v?.class_name) {
-    nodes.push(h('div', { class: 'note', text: 'Sit in a ship to set its picture. The app downloads the ship\'s model from the RSI website the first time, draws it from above and keeps it. You can use your own picture instead: a top-down view, nose up, light on a dark or transparent background.' }));
+    nodes.push(h('div', { class: 'note', text: 'Sit in a ship to set its picture. You can use your own picture for any ship: a top-down view, nose up, light on a dark or transparent background.' }));
     return nodes;
   }
   const cls = v.class_name;
@@ -434,6 +437,7 @@ function shipSettings(): Node[] {
     h('button', { class: 'btn small', text: 'Use my picture…', onclick: async () => { refresh(await window.hud.pickShipImage(cls)); live.resetArt(); } }),
     live.settings.shipImages[cls] ? h('button', { class: 'btn small', text: 'Remove my picture', onclick: async () => { refresh(await window.hud.clearShipImage(cls)); live.resetArt(); } }) : null));
 
+  if (!live.settings.rsiHolograms) return nodes;
   const pick = h('select', { 'aria-label': 'Which RSI ship this is' }) as HTMLSelectElement;
   pick.append(h('option', { value: '', text: 'Match automatically', selected: !live.settings.shipLinks[cls] }));
   const fill = () => {
