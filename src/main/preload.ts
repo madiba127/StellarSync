@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { HudBridge } from '../shared/bridge';
+
+const on = (channel: string) => (cb: (v: never) => void) => {
+  ipcRenderer.on(channel, (_e, v) => cb(v as never));
+};
+
+const role = process.argv.find((a) => a.startsWith('--hud-role='))?.slice('--hud-role='.length) ?? 'hud';
+
+const bridge: HudBridge = {
+  onFrame: on('frame'),
+  onLink: on('link'),
+  onSettings: on('settings'),
+  onEvent: on('game-event'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (s) => ipcRenderer.invoke('settings:save', s),
+  listDisplays: () => ipcRenderer.invoke('displays:list'),
+  listActions: () => ipcRenderer.invoke('actions:list'),
+  trigger: (action, holdMs) => ipcRenderer.invoke('actions:trigger', action, holdMs),
+  shipArt: (c) => ipcRenderer.invoke('ship:art', c),
+  pickShipImage: (c) => ipcRenderer.invoke('ship:pick', c),
+  clearShipImage: (c) => ipcRenderer.invoke('ship:clear', c),
+  showHud: (show) => ipcRenderer.invoke('hud:show', show),
+  rsiShips: () => ipcRenderer.invoke('ships:rsi'),
+  fake: process.argv.includes('--hud-fake'),
+  role,
+};
+
+contextBridge.exposeInMainWorld('hud', bridge);

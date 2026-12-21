@@ -1,1 +1,67 @@
-# sc-telemetry-hud
+# StellarSync
+
+StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every telemetry value is a block you place on a grid in the designer, and the HUD shows the layout full screen on the monitor you pick. It was made for the Corsair Xeneon Edge (2560 × 720 touchscreen), but works on any monitor or in a window.
+
+> This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.
+
+## What it does
+
+- **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and keep several pages.
+- **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
+- **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Any block can override the page theme.
+- **Every telemetry field** has at least one block: flight instruments, assists, gear, ship health, shields, power, warning lights, master mode, quantum travel, location, weapons, countermeasures, vitals, environment, contract, game performance and network.
+- **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. Use your own top-down picture for any ship, or tick **Download ship models from the RSI website** in the designer: the first time you fly a ship, the app then gets that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. That download is off until you turn it on, because the RSI site is not an official interface for tools. Nothing is bundled. Without either, a generic ship shape is drawn.
+- **Touch actions**: tap a block on the HUD to send a game action (gear, lights, doors, power, master mode, flight assists and more). Dangerous ones (eject, self destruct) need a 1.5 second hold.
+- **Button looks**: draw any action button as real cockpit hardware (toggle switch, lit push button, guarded switch, rocker, gear lever with three lamps) or as space controls (holo hex pad, bracket key, orbit ring, chamfered plate, energy capsule, hold ring, slide to engage). There is also a flight assist annunciator panel and a NAV/SCM mode selector (rotary knob or split dial).
+- **Light colours**: pick colours for each lamp state (On, Moving, Caution, Warning, Armed, Off) for the whole HUD, from presets including a night and a colour-blind safe set, and give any block its own colours.
+- **Master caution and warning**: rules for hull, shields, fuel, quantum fuel, the ship's own warning panel, countermeasures, gear up near the ground, health, oxygen, temperature, radiation, food and more. A new alert lights and flashes the cap; tap it to stop the flashing. Each rule can be turned off or given its own limits. An Active alerts block lists what tripped.
+
+## Set up the game
+
+1. In Star Citizen open **Options › Comms, FOIP, VR & Head Tracking › Game Telemetry** and turn it on.
+2. Copy the passphrase shown there into the designer's **Connection** panel (click an empty part of the display preview to see it).
+3. For touch actions, also turn on **Game Telemetry Actions** in the game and tick **Send touch actions to the game** in the designer. The game only allows non-combat actions and limits how often they can be sent.
+
+The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
+
+## Run it
+
+Needs [Node.js](https://nodejs.org) 22 or newer.
+
+```sh
+npm install
+npm start          # build and run against the game
+npm run demo       # build and run against a built-in fake game (no Star Citizen needed)
+npm run fake-game  # run only the fake game on port 2942, passphrase "demo"
+npm test           # unit and integration tests
+npm run dist       # Windows installer and portable .exe in release/
+```
+
+Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
+
+## Privacy and data
+
+- Telemetry stays on your PC. The app reads it from the game on `127.0.0.1` and sends it nowhere else.
+- The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, and only if you turn on **Download ship models from the RSI website** in the designer. It is off by default.
+- Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
+- Support and privacy contact: open an issue on this repository.
+
+## How it is built
+
+| Path | What |
+| --- | --- |
+| `proto/` | The Game Telemetry API `.proto` files, from CIG's StarDeck plugin repository |
+| `src/main/telemetry.ts` | gRPC client: keeps one telemetry stream open, reconnects, sends actions |
+| `src/main/ships.ts`, `src/main/ctm.ts` | RSI ship list, model download, OpenCTM decoding and the top-down render |
+| `src/shared/blocks.ts` | Every block: which fields it reads and what it shows |
+| `src/shared/layout.ts` | The grid, placing blocks, fitting layouts to another display |
+| `src/shared/lights.ts` | Light colour presets and per-block colours |
+| `src/shared/alerts.ts` | Master caution and warning rules |
+| `src/renderer/render.ts` | Draws a block in a theme |
+| `src/renderer/looks.ts` | Aircraft-style and space-themed buttons, master caution caps, panels |
+| `src/renderer/hud`, `src/renderer/designer` | The two windows |
+| `src/mock/` | A fake game that speaks the real protocol, for demos and tests |
+
+## Licences
+
+See [NOTICE.md](NOTICE.md). In short: the Star Citizen icons and the `.proto` files are Cloud Imperium Games material used under their terms, which allow free, non-commercial Star Citizen projects only. Don't sell this app or put features behind a paywall.

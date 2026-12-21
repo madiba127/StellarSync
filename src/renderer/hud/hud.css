@@ -1,0 +1,11 @@
+html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:default}
+#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+#grid{position:relative;transform-origin:center center;flex:none}
+.cell{position:absolute;touch-action:none}
+.cell.action{cursor:pointer}
+.cell.action:active{filter:brightness(1.25)}
+.cell.pending .blk{outline:3px solid #54adf7;outline-offset:-3px}
+.cell.fail .blk{outline:3px solid #f98c86;outline-offset:-3px}
+.hold{position:absolute;left:0;bottom:0;height:6px;background:#f98c86;width:0}
+.cell.holding .hold{transition:width var(--hold) linear;width:100%}
+#status{position:fixed;right:12px;bottom:10px;padding:6px 12px;font:600 13px/1 'JetBrains Mono',monospace;letter-spacing:.06em;color:#000;background:#edaa45;border-radius:4px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
