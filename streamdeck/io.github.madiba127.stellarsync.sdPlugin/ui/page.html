@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Go to page</title>
+<style>
+body{margin:0;padding:8px 12px;background:#2d2d2d;color:#d8d8d8;font:9pt/1.4 'Segoe UI',Arial,sans-serif}
+label{display:flex;align-items:center;gap:12px}
+label span{width:84px;flex:none;text-align:right}
+select{flex:1;min-width:0;height:28px;background:#3d3d3d;color:#fff;border:0;padding:0 6px;font:inherit}
+select:focus{outline:1px solid #54adf7}
+p{margin:8px 0 0 96px;color:#a9a9a9}
+</style>
+</head>
+<body>
+<label><span>Page</span><select id="page"></select></label>
+<p id="note" role="status"></p>
+<script src="page.js"></script>
+</body>
+</html>

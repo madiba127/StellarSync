@@ -3,9 +3,12 @@ import path from 'node:path';
 import { BrowserWindow, Menu, app, dialog, ipcMain, screen } from 'electron';
 import type { DisplayInfo, ShipArt } from '../shared/bridge';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
-import { defaultLayout, gridFor } from '../shared/layout';
+import { CONTROL_FILE, type ControlCommand, type ControlState } from '../shared/control';
+import { gridFor, starterLayouts } from '../shared/layout';
+import { ContextTracker, pageFor, stepPage } from '../shared/pages';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import fallbackActions from '../shared/actions-fallback.json';
+import { startControlServer, type ControlServer } from './control';
 import { TelemetryClient } from './telemetry';
 import { createShipArtStore } from './ships';
 
@@ -21,6 +24,8 @@ let settingsFile: string;
 let designer: BrowserWindow | null = null;
 let hud: BrowserWindow | null = null;
 let telemetry: TelemetryClient;
+let control: ControlServer | null = null;
+const place = new ContextTracker();
 let lastFrame: TelemetryFrame | null = null;
 let lastLink: LinkState = { status: 'disconnected' };
 /** In --fake-game mode, the connection fields saved to disk stay the player's real ones. */
@@ -33,13 +38,13 @@ function loadSettings(): Settings {
   try {
     saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   } catch { /* first run */ }
-  const s: Settings = { ...DEFAULT_SETTINGS, layouts: [], activeLayout: 'default', ...saved };
+  const s: Settings = { ...DEFAULT_SETTINGS, layouts: [], activeLayout: '', ...saved };
   if (!s.layouts.length) {
     const d = hudDisplay(s);
     const g = gridFor(d.width, d.height);
-    s.layouts = [defaultLayout(g.cols, g.rows)];
-    s.activeLayout = s.layouts[0].id;
+    s.layouts = starterLayouts(g.cols, g.rows);
   }
+  if (!s.layouts.some((l) => l.id === s.activeLayout)) s.activeLayout = s.layouts[0].id;
   return s;
 }
 
@@ -48,6 +53,56 @@ function saveSettings(next: Settings): void {
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   fs.writeFileSync(settingsFile, JSON.stringify(realConnection ? { ...settings, ...realConnection } : settings, null, 2));
   for (const w of [designer, hud]) w?.webContents.send('settings', settings);
+  pushControl();
+}
+
+// ---------- pages and showing the HUD ----------
+
+const hudVisible = () => !!hud && hud.isVisible() && !hud.isMinimized();
+
+function controlState(): ControlState {
+  return {
+    hudVisible: hudVisible(),
+    page: settings.activeLayout,
+    pages: settings.layouts.map((l) => ({ id: l.id, name: l.name, ...(l.auto ? { auto: l.auto } : {}) })),
+    autoPages: settings.autoPages,
+  };
+}
+
+let lastControl = '';
+function pushControl(): void {
+  const s = controlState();
+  const key = JSON.stringify(s);
+  if (key === lastControl) return;
+  lastControl = key;
+  for (const w of [designer, hud]) w?.webContents.send('control', s);
+  control?.push();
+}
+
+function showPage(id: string): string | null {
+  if (!settings.layouts.some((l) => l.id === id)) return 'That page no longer exists.';
+  if (settings.activeLayout !== id) saveSettings({ ...settings, activeLayout: id });
+  return null;
+}
+
+/** Every way of switching the HUD ends up here: designer, touch blocks and Stream Deck. Returns what went wrong, if anything. */
+function runCommand(c: ControlCommand): string | null {
+  switch (c.type) {
+    case 'hud': {
+      const show = c.show ?? !hudVisible();
+      if (show) openHud();
+      else hud?.hide();
+      return null;
+    }
+    case 'page': return showPage(c.id);
+    case 'step': return showPage(stepPage(settings.layouts, settings.activeLayout, c.by)!.id);
+    case 'auto': {
+      const autoPages = c.on ?? !settings.autoPages;
+      const now = autoPages && !settings.autoPages ? pageFor(settings.layouts, place.current) : undefined;
+      saveSettings({ ...settings, autoPages, ...(now ? { activeLayout: now.id } : {}) });
+      return null;
+    }
+  }
 }
 
 function displays(): DisplayInfo[] {
@@ -98,30 +153,37 @@ function openDesigner(): void {
   });
 }
 
+/** Shows the HUD without taking the keyboard away from the game. */
 function openHud(): void {
-  const d = hudDisplay(settings);
-  const b = d.bounds;
   if (hud) {
-    hud.setFullScreen(false);
-    hud.setBounds(settings.hudWindowed ? { x: b.x + 40, y: b.y + 40, width: Math.round(b.width * 0.6), height: Math.round(b.height * 0.6) } : b);
-    if (!settings.hudWindowed) hud.setFullScreen(true);
-    hud.show();
+    if (hud.isMinimized()) hud.restore();
+    hud.showInactive();
     return;
   }
-  hud = new BrowserWindow({
+  const b = hudDisplay(settings).bounds;
+  const w = new BrowserWindow({
     title: 'StellarSync HUD',
     x: b.x, y: b.y, width: b.width, height: b.height,
+    show: false,
     frame: settings.hudWindowed,
     fullscreen: !settings.hudWindowed,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     webPreferences: webPrefs('hud'),
   });
-  if (settings.hudWindowed) hud.setBounds({ x: b.x + 40, y: b.y + 40, width: Math.round(b.width * 0.6), height: Math.round(b.height * 0.6) });
-  load(hud, 'hud');
-  hud.on('closed', () => {
-    hud = null;
+  hud = w;
+  if (settings.hudWindowed) w.setBounds({ x: b.x + 40, y: b.y + 40, width: Math.round(b.width * 0.6), height: Math.round(b.height * 0.6) });
+  load(w, 'hud');
+  w.webContents.on('did-finish-load', () => w.webContents.send('link', lastLink));
+  w.on('show', pushControl);
+  w.on('hide', pushControl);
+  w.on('minimize', pushControl);
+  w.on('restore', pushControl);
+  w.on('closed', () => {
+    if (hud === w) hud = null;
+    pushControl();
   });
+  w.showInactive();
 }
 
 function connect(): void {
@@ -132,12 +194,17 @@ function registerIpc(): void {
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:save', (_e, next: Settings) => {
     const prev = settings;
-    saveSettings(next);
+    // the designer may hold an older page or auto setting than a Stream Deck press just chose, so keep ours
+    const activeLayout = next.layouts.some((l) => l.id === prev.activeLayout) ? prev.activeLayout : next.layouts[0].id;
+    saveSettings({ ...next, activeLayout, autoPages: prev.autoPages });
     if (prev.host !== next.host || prev.port !== next.port || prev.passphrase !== next.passphrase) connect();
     if (hud && (prev.hudDisplayId !== next.hudDisplayId || prev.hudWindowed !== next.hudWindowed)) {
-      hud.close();
+      const show = hudVisible();
+      const old = hud;
       hud = null;
-      openHud();
+      if (show) openHud();
+      old.destroy();
+      pushControl();
     }
   });
   ipcMain.handle('displays:list', () => displays());
@@ -178,10 +245,8 @@ function registerIpc(): void {
     return artFor(className);
   });
   ipcMain.handle('ships:rsi', () => (settings.rsiHolograms ? shipArt.ships().catch(() => []) : []));
-  ipcMain.handle('hud:show', (_e, show: boolean) => {
-    if (show) openHud();
-    else hud?.close();
-  });
+  ipcMain.handle('control:get', () => controlState());
+  ipcMain.handle('control:run', (_e, c: ControlCommand) => runCommand(c));
 }
 
 app.whenReady().then(async () => {
@@ -190,6 +255,9 @@ app.whenReady().then(async () => {
   telemetry = new TelemetryClient(PROTO_DIR);
   telemetry.on('frame', (f: TelemetryFrame) => {
     lastFrame = f;
+    const moved = place.update(f);
+    const page = moved && settings.autoPages ? pageFor(settings.layouts, moved) : undefined;
+    if (page) showPage(page.id);
     for (const w of [designer, hud]) w?.webContents.send('frame', f);
     for (const ev of f.events?.events ?? []) for (const w of [designer, hud]) w?.webContents.send('game-event', { at: Date.now(), type: ev.type });
   });
@@ -207,9 +275,16 @@ app.whenReady().then(async () => {
   connect();
   openDesigner();
   openHud();
-  for (const w of [designer, hud]) w?.webContents.on('did-finish-load', () => w.webContents.send('link', lastLink));
+  designer!.webContents.on('did-finish-load', () => designer?.webContents.send('link', lastLink));
+  try {
+    control = await startControlServer({ file: path.join(app.getPath('userData'), CONTROL_FILE), state: controlState, run: runCommand });
+  } catch (e) {
+    // the HUD works without it; only the Stream Deck plugin needs this
+    console.error('Stream Deck control is not available:', (e as Error).message);
+  }
   screen.on('display-added', () => designer?.webContents.send('settings', settings));
   screen.on('display-removed', () => designer?.webContents.send('settings', settings));
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => control?.stop());

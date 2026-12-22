@@ -1,5 +1,6 @@
 import type { AlertLevel } from '../../shared/alerts';
 import { HOLD_TO_CONFIRM, findView } from '../../shared/blocks';
+import { commandFromAct } from '../../shared/control';
 import { gridPx, type Placed } from '../../shared/layout';
 import { CONFIRM_HOLD_MS, Live, cellLeft } from '../live';
 
@@ -103,14 +104,18 @@ function wireSlide(el: HTMLElement, it: Placed): void {
   el.addEventListener('pointercancel', end);
 }
 
-/** Blocks with several touch zones: annunciator capsules, mode selectors and master caution caps. */
+/** Blocks with several touch zones: annunciator capsules, mode selectors, page switches and master caution caps. */
 function wireZones(el: HTMLElement): void {
   el.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement;
     const ack = t.closest<HTMLElement>('[data-ack]');
     if (ack) { e.preventDefault(); live.ack(ack.dataset.ack as AlertLevel); return; }
     const zone = t.closest<HTMLElement>('[data-act]');
-    if (zone?.dataset.act) { e.preventDefault(); void fire(el, zone.dataset.act); }
+    if (!zone?.dataset.act) return;
+    e.preventDefault();
+    const cmd = commandFromAct(zone.dataset.act);
+    if (cmd) void window.hud.control(cmd).then((problem) => { if (problem) showStatus(problem, 2500); });
+    else void fire(el, zone.dataset.act);
   });
 }
 

@@ -4,3 +4,5 @@ release/
 *.log
 .vite/
 test-output/
+streamdeck/*.sdPlugin/bin/
+streamdeck/*.sdPlugin/logs/

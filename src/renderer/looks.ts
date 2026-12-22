@@ -1,3 +1,4 @@
+import { commandFromAct } from '../shared/control';
 import type { BlockModel } from '../shared/blocks';
 import type { LightState } from '../shared/lights';
 import { CELL, GAP } from '../shared/layout';
@@ -196,11 +197,11 @@ function panel(b: BlockModel, w: number, h: number): string {
   const cells = (b.cells ?? []).map((c) => {
     const st = lit(c.light)
       ? `background:${L(c.light)};color:#0b0e10;box-shadow:0 0 12px ${glow(c.light)},inset 0 0 10px #ffffff40`
-      : `background:color-mix(in srgb,${L('off')} 50%,#0a0c0e);color:#4a545c`;
-    return `<button type="button" class="lk-cell" ${c.act ? `data-act="${esc(c.act)}"` : ''} style="${st}">${esc(c.label)}</button>`;
+      : `background:color-mix(in srgb,${L('off')} 50%,#0a0c0e);color:${c.act && commandFromAct(c.act) ? '#c3ccd2' : '#4a545c'}`; // page keys must be readable while unlit
+    return `<button type="button" class="lk-cell" ${c.act ? `data-act="${esc(c.act)}"` : ''} style="${st}"><span class="lk-celltxt">${esc(c.label)}</span></button>`;
   }).join('');
   return `<div class="blk lk lk-panel${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px;border-radius:14px">${SCREWS}<div class="lk-lbl">${upper(b.label)}</div>
-    <div style="position:absolute;left:22px;right:22px;top:48px;bottom:22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${cells}</div></div>`;
+    <div style="position:absolute;left:22px;right:22px;top:48px;bottom:22px;display:grid;grid-template-columns:repeat(${b.cols ?? 3},minmax(0,1fr));gap:10px">${cells}</div></div>`;
 }
 
 function selector(b: BlockModel, w: number, h: number): string {

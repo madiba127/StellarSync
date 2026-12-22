@@ -6,8 +6,10 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 
 ## What it does
 
-- **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and keep several pages.
+- **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and set up as many pages as you like.
 - **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
+- **Pages**: whole screens you swap between, such as a main page, one for flying and one for on foot. Change page from the designer, from a **Page switch** block on the HUD, or from a Stream Deck. With **Auto switch** on, the page you mark for it opens by itself when you board a ship or get out.
+- **Stream Deck plugin**: show or hide the HUD, go to the next or previous page, jump to one page, and turn auto switch on or off.
 - **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Any block can override the page theme.
 - **Every telemetry field** has at least one block: flight instruments, assists, gear, ship health, shields, power, warning lights, master mode, quantum travel, location, weapons, countermeasures, vitals, environment, contract, game performance and network.
 - **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. Use your own top-down picture for any ship, or tick **Download ship models from the RSI website** in the designer: the first time you fly a ship, the app then gets that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. That download is off until you turn it on, because the RSI site is not an official interface for tools. Nothing is bundled. Without either, a generic ship shape is drawn.
@@ -24,6 +26,23 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 
 The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
 
+## Pages
+
+- Click a page in the designer to edit it and put it on the HUD. The green dot marks the page on the HUD.
+- **+ Add page** adds a blank page, a copy, or a ready-made Main, Flight or On foot page.
+- Click an empty part of the display, then use **Page › Open this page by itself** to pick *When I board a ship* or *When I am on foot*. Each can have one page.
+- If you change page yourself, your choice stays until you next board or leave a ship.
+
+## Stream Deck
+
+Needs the Stream Deck app 7.1 or newer on Windows, on the same PC as StellarSync.
+
+1. Double-click `io.github.madiba127.stellarsync.streamDeckPlugin` to install it.
+2. Drag the keys you want from the **StellarSync** group: *HUD on / off*, *Go to page*, *Next page*, *Previous page*, *Auto switch on / off*.
+3. For *Go to page*, pick the page in the key's settings. StellarSync must be running for the list to fill.
+
+There is nothing to set up between the two. Keys say **Offline** while StellarSync is closed and come back by themselves.
+
 ## Run it
 
 Needs [Node.js](https://nodejs.org) 22 or newer.
@@ -35,6 +54,7 @@ npm run demo       # build and run against a built-in fake game (no Star Citizen
 npm run fake-game  # run only the fake game on port 2942, passphrase "demo"
 npm test           # unit and integration tests
 npm run dist       # Windows installer and portable .exe in release/
+npm run pack:streamdeck  # Stream Deck plugin in release/
 ```
 
 Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
@@ -42,6 +62,7 @@ Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloa
 ## Privacy and data
 
 - Telemetry stays on your PC. The app reads it from the game on `127.0.0.1` and sends it nowhere else.
+- The Stream Deck plugin talks to the app on `127.0.0.1` only. The app picks a free port and a new random key each time it starts, saves them in `%APPDATA%/StellarSync/control.json` while it runs, and refuses anything without the key, web pages included. The link can only show, hide and switch pages; it cannot send game actions or read telemetry.
 - The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, and only if you turn on **Download ship models from the RSI website** in the designer. It is off by default.
 - Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
 - Support and privacy contact: open an issue on this repository.
@@ -57,6 +78,9 @@ Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloa
 | `src/shared/layout.ts` | The grid, placing blocks, fitting layouts to another display |
 | `src/shared/lights.ts` | Light colour presets and per-block colours |
 | `src/shared/alerts.ts` | Master caution and warning rules |
+| `src/shared/pages.ts` | Stepping through pages, and telling ship from on foot for auto switch |
+| `src/shared/control.ts`, `src/main/control.ts` | Show, hide and page commands, and the local link for the Stream Deck plugin |
+| `streamdeck/` | The Stream Deck plugin |
 | `src/renderer/render.ts` | Draws a block in a theme |
 | `src/renderer/looks.ts` | Aircraft-style and space-themed buttons, master caution caps, panels |
 | `src/renderer/hud`, `src/renderer/designer` | The two windows |

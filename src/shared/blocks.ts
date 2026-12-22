@@ -1,4 +1,5 @@
 import type { AlertsView } from './alerts';
+import type { ControlState } from './control';
 import type { AnnunciatorState, Availability, LinkState, TelemetryFrame, VehicleState } from './frame';
 import type { LightState, Palette } from './lights';
 import {
@@ -51,7 +52,7 @@ export interface BlockModel {
   hold?: boolean;
   /** master kind: the caps to draw */
   caps?: { level: 'caution' | 'warning'; lit: boolean; flash: boolean; count: number; first?: string }[];
-  /** panel kind: lit capsules, each its own touch zone */
+  /** panel kind: lit capsules, each its own touch zone, in cols columns (3 unless set) */
   cells?: { label: string; light: LightState; act?: string; flash?: boolean }[];
   /** selector kind: the choices, each its own touch zone */
   options?: { label: string; icon?: string; act: string; active: boolean }[];
@@ -68,6 +69,8 @@ export interface Ctx {
   events: { at: number; type: string }[];
   /** master caution and warning state */
   alerts?: AlertsView;
+  /** the HUD's pages and which one is showing */
+  pages?: Pick<ControlState, 'page' | 'pages' | 'autoPages'>;
 }
 
 export interface BlockView {
@@ -1032,6 +1035,30 @@ BLOCKS.push({
       ],
     };
   })),
+});
+
+/** Page switches work inside the app: data-act is a page command (see commandFromAct), not a game action. */
+function pageTabs(c: Ctx, max: number, cols: number): BlockModel {
+  const p = c.pages;
+  return {
+    kind: 'panel', label: 'Pages', icon: 'starmap', cols, idle: !p,
+    cells: (p?.pages ?? []).slice(0, max).map((x) => ({ label: x.name, act: `page:${x.id}`, light: x.id === p!.page ? 'on' : 'off' })),
+  };
+}
+
+BLOCKS.push({
+  id: 'pages', name: 'Page switch', category: 'actions', field: 'HUD pages · tap to change page, no game action needed', zones: true,
+  views: [
+    v('steps', 'Previous / next', 1, 1, (_f, c) => ({
+      kind: 'panel', label: 'Page', icon: 'starmap', cols: 1,
+      cells: [
+        { label: 'PREV', act: 'step:prev', light: 'off' }, { label: 'NEXT', act: 'step:next', light: 'off' },
+        { label: 'AUTO', act: 'auto:toggle', light: c.pages?.autoPages ? 'on' : 'off' },
+      ],
+    })),
+    v('tabs', 'Page list', 2, 1, (_f, c) => pageTabs(c, 6, 2)),
+    v('wide', 'Page list, wide', 4, 1, (_f, c) => pageTabs(c, 12, 4)),
+  ],
 });
 
 BLOCKS.push({
