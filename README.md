@@ -18,6 +18,8 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 - **Light colours**: pick colours for each lamp state (On, Moving, Caution, Warning, Armed, Off) for the whole HUD, from presets including a night and a colour-blind safe set, and give any block its own colours.
 - **Master caution and warning**: rules for hull, shields, fuel, quantum fuel, the ship's own warning panel, countermeasures, gear up near the ground, health, oxygen, temperature, radiation, food and more. A new alert lights and flashes the cap; tap it to stop the flashing. Each rule can be turned off or given its own limits. An Active alerts block lists what tripped.
 
+- **Log**: a panel with a tab each for missions accepted, missions complete, aUEC in and out, blueprints, items awarded, objectives, and fines. See [Log](#log).
+
 ## Set up the game
 
 1. In Star Citizen open **Options › Comms, FOIP, VR & Head Tracking › Game Telemetry** and turn it on.
@@ -33,6 +35,17 @@ The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
 - Click an empty part of the display, then use **Page › Open this page by itself** to pick *When I board a ship* or *When I am on foot*. Each can have one page.
 - If you change page yourself, your choice stays until you next board or leave a ship.
 - A **Page button** opens one page. Click it in the designer to pick the page, its icon, its name (**Label**) and its size (**View**: 1×1, 2×1, 1×2 or 2×2). It lights up while its page is on the HUD.
+
+## Log
+
+The **Log** block (under *Game and network*) lists what happened since the game started. Tap a tab to open it and the arrows to go back through older lines. Pick which tabs a block shows in its settings, so you can also have one block for blueprints and another for aUEC.
+
+1. In the designer, click an empty part of the display or a Log block and tick **Watch the game log**. It is off until you turn it on.
+2. Check **Game folder**. It starts as `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. Use **Browse…** if your game is somewhere else.
+
+Missions, blueprints, items, objectives and fines come from `Game.log`, which the app only reads. They are recognised in the English version of the game.
+
+The game does not write aUEC amounts to that file, so the **aUEC** tab records each rise and fall of your balance from telemetry. It works without the game log, but only sees changes while the app is connected to the game. It cannot tell a payout from a sale or a transfer; when a contract finishes within 10 seconds of a rise, its name is shown beside the amount. Every change is also added to `%APPDATA%/StellarSync/wallet-log.csv`, which opens in a spreadsheet.
 
 ## Stream Deck
 
@@ -63,6 +76,7 @@ Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloa
 ## Privacy and data
 
 - Telemetry stays on your PC. The app reads it from the game on `127.0.0.1` and sends it nowhere else.
+- `Game.log` is only read if you turn on **Watch the game log**, and nothing from it is saved or sent. Changes of your aUEC balance are saved in `wallet-log.csv` in your app data folder.
 - The Stream Deck plugin talks to the app on `127.0.0.1` only. The app picks a free port and a new random key each time it starts, saves them in `%APPDATA%/StellarSync/control.json` while it runs, and refuses anything without the key, web pages included. The link can only show, hide and switch pages; it cannot send game actions or read telemetry.
 - The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, and only if you turn on **Download ship models from the RSI website** in the designer. It is off by default.
 - Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
@@ -80,6 +94,7 @@ Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloa
 | `src/shared/lights.ts` | Light colour presets and per-block colours |
 | `src/shared/alerts.ts` | Master caution and warning rules |
 | `src/shared/pages.ts` | Stepping through pages, and telling ship from on foot for auto switch |
+| `src/shared/gamelog.ts`, `src/main/gamelog.ts`, `src/main/wallet.ts` | Reading `Game.log`, aUEC changes, and the Log block |
 | `src/shared/control.ts`, `src/main/control.ts` | Show, hide and page commands, and the local link for the Stream Deck plugin |
 | `streamdeck/` | The Stream Deck plugin |
 | `src/renderer/render.ts` | Draws a block in a theme |

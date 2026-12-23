@@ -27,6 +27,10 @@ export interface Settings {
   lights: LightSettings;
   /** master caution and warning rules, by rule id; missing rules use their defaults */
   alerts: AlertSettings;
+  /** follow Game.log for the Log block; off until the player turns it on */
+  watchLog: boolean;
+  /** the folder that holds Game.log, e.g. ...\StarCitizen\LIVE */
+  gameFolder: string;
 }
 
 export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
@@ -42,4 +46,6 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
   rsiHolograms: false,
   lights: DEFAULT_LIGHTS,
   alerts: {},
+  watchLog: false,
+  gameFolder: 'C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE',
 };

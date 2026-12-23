@@ -93,7 +93,8 @@ export function buildFrame(t: number, seq: number, s: ScenarioState, now = Date.
         locomotion: inShip ? 'ACTOR_LOCOMOTION_STATE_SEATED' : 'ACTOR_LOCOMOTION_STATE_ON_FOOT',
         crew_role: inShip ? 'ACTOR_CREW_ROLE_PILOT' : 'ACTOR_CREW_ROLE_UNSPECIFIED',
         seat_name: inShip ? 'Pilot seat' : '',
-        uec_balance: 1245300,
+        // a payout with each demo contract (see fake-log.ts), then a purchase
+        uec_balance: 1245300 + 45000 * Math.floor((t + 15) / 30) - 1250 * Math.floor((t + 5) / 30),
         operator_mode: inShip ? (phase === 'quantum' ? 'ACTOR_OPERATOR_MODE_QUANTUM_NAVIGATION' : 'ACTOR_OPERATOR_MODE_FLIGHT') : null,
         location: {
           hierarchy: [

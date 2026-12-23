@@ -32,7 +32,7 @@ function build(): void {
     if (def?.action && it.opts?.action) {
       if (it.view === 'slide') wireSlide(el, it);
       else wireAction(el, it);
-    } else if (def?.zones) wireZones(el);
+    } else if (def?.zones) wireZones(el, it.uid);
     grid.append(el);
     cells.set(it.uid, { el, html: '' });
   }
@@ -104,8 +104,8 @@ function wireSlide(el: HTMLElement, it: Placed): void {
   el.addEventListener('pointercancel', end);
 }
 
-/** Blocks with several touch zones: annunciator capsules, mode selectors, page switches and master caution caps. */
-function wireZones(el: HTMLElement): void {
+/** Blocks with several touch zones: log tabs, annunciator capsules, mode selectors, page switches and master caution caps. */
+function wireZones(el: HTMLElement, uid: string): void {
   el.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement;
     const ack = t.closest<HTMLElement>('[data-ack]');
@@ -113,6 +113,7 @@ function wireZones(el: HTMLElement): void {
     const zone = t.closest<HTMLElement>('[data-act]');
     if (!zone?.dataset.act) return;
     e.preventDefault();
+    if (live.tapLog(uid, zone.dataset.act)) return;
     const cmd = commandFromAct(zone.dataset.act);
     if (cmd) void window.hud.control(cmd).then((problem) => { if (problem) showStatus(problem, 2500); });
     else void fire(el, zone.dataset.act);
