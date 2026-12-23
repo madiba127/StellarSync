@@ -50,7 +50,7 @@ export interface RenderCtx {
   lights?: Palette;
 }
 
-const LOOK_KINDS = new Set(['button', 'master', 'panel', 'selector', 'alerts']);
+const LOOK_KINDS = new Set(['button', 'master', 'panel', 'selector', 'alerts', 'pagekey']);
 
 /** HTML for one block of w×h cells. */
 export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh: number, rc: RenderCtx): string {

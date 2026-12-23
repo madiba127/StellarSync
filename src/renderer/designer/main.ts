@@ -1,5 +1,5 @@
 import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/alerts';
-import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
+import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, PAGE_ICONS, findView, type BlockDef, type BlockOptions, type Category } from '../../shared/blocks';
 import { LOG_TABS, shownTabs } from '../../shared/gamelog';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
@@ -242,7 +242,13 @@ function libItem(d: BlockDef, cat: Category): HTMLElement {
   return el;
 }
 
-function addBlock(block: string, view: string, opts?: object, at?: { x: number; y: number }): void {
+function addBlock(block: string, view: string, opts?: BlockOptions, at?: { x: number; y: number }): void {
+  // a new page button opens the next page along, so it does something straight away
+  if (block === 'page_button' && !opts?.page) {
+    const ls = live.settings.layouts, i = ls.findIndex((l) => l.id === layout().id);
+    const to = ls[(i + 1) % ls.length];
+    if (to) opts = { ...opts, page: to.id };
+  }
   let added: Placed | null = null;
   mutateLayout((l) => { added = place(l, block, view, at, opts); });
   if (!added) toast('No room for that block. Move or remove blocks, or pick a smaller view.');
@@ -412,13 +418,14 @@ function blockPanel(it: Placed): Node[] {
   nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Label' }), labelInput));
 
   if (def.action) nodes.push(...actionSettings(it));
+  if (it.block === 'page_button') nodes.push(...pageButtonSettings(it));
   if (def.action && it.view === 'button') nodes.push(lookPicker(it));
   if (it.block === 'master') nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Cap style' }), h('div', { class: 'seg' },
     ...([['aircraft', 'Aircraft'], ['space', 'Space']] as const).map(([id, label]) => h('button', {
       class: `btn small${(it.opts?.look === 'space' ? 'space' : 'aircraft') === id ? ' on' : ''}`, text: label,
       onclick: () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: id === 'space' ? 'space' : undefined }; }),
     })))));
-  if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips'].includes(model.kind)) nodes.push(...blockLights(it));
+  if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips', 'pagekey'].includes(model.kind)) nodes.push(...blockLights(it));
   if (it.block === 'gamelog') nodes.push(tabPicker(it), ...logSettings());
   if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
 
@@ -426,6 +433,23 @@ function blockPanel(it: Placed): Node[] {
     h('button', { class: 'btn', style: 'flex:1', text: 'Duplicate', onclick: () => addBlock(it.block, it.view, it.opts) }),
     h('button', { class: 'btn danger', style: 'flex:1', text: 'Remove', onclick: () => removeSelected(it.uid) })));
   return nodes;
+}
+
+/** Which page a page button opens, and its icon. Its name is the Label above; its size is the View. */
+function pageButtonSettings(it: Placed): Node[] {
+  const page = h('select', { 'aria-label': 'Page to open' }) as HTMLSelectElement;
+  page.append(...live.settings.layouts.map((l) => h('option', { value: l.id, selected: l.id === it.opts?.page, text: l.name })));
+  if (!live.settings.layouts.some((l) => l.id === it.opts?.page)) page.prepend(h('option', { value: '', selected: true, text: 'Pick a page' }));
+  page.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, page: page.value || undefined }; }));
+  const ic = h('select', { 'aria-label': 'Icon' }) as HTMLSelectElement;
+  ic.append(h('option', { value: '', selected: !it.opts?.icon, text: 'Automatic (from the page)' }),
+    ...PAGE_ICONS.map(([id, name]) => h('option', { value: id, selected: id === it.opts?.icon, text: name })));
+  ic.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, icon: ic.value || undefined }; }));
+  return [
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Opens page' }), page),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Icon' }), ic),
+    h('p', { class: 'hint', text: 'Change the name with Label and the size with View. Leave Label empty to show the page name.' }),
+  ];
 }
 
 function actionSettings(it: Placed): Node[] {

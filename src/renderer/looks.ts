@@ -49,6 +49,7 @@ export function renderLook(b: BlockModel, cw: number, ch: number, uid: string): 
     case 'panel': return panel(b, w, h);
     case 'selector': return selector(b, w, h);
     case 'alerts': return alerts(b, w, h, ch);
+    case 'pagekey': return pageKey(b, w, h);
     default: return '';
   }
 }
@@ -236,4 +237,24 @@ function alerts(b: BlockModel, w: number, h: number, ch: number): string {
   return `<div class="blk lk lk-alerts" style="width:${w}px;height:${h}px;border-radius:14px">${SCREWS}
     <div class="lk-lbl" style="text-align:left;left:22px">ALERTS <span style="float:right;margin-right:22px;color:#8b959d">${esc(b.tag ?? '')}</span></div>
     <div style="position:absolute;left:22px;right:22px;top:50px;bottom:18px;display:grid;grid-template-columns:repeat(${ch > 1 ? 1 : 2},minmax(0,1fr));align-content:start;gap:8px 14px">${rows || empty}</div></div>`;
+}
+
+/** A page button: a key with a lamp bar that lights on the page on screen. Sizes follow the block view. */
+function pageKey(b: BlockModel, w: number, h: number): string {
+  const on = lit(b.light);
+  const col = on ? L('on') : '#c9d2d8';
+  const bar = on ? `background:${L('on')};box-shadow:0 0 10px ${glow('on')}` : 'background:#3a424a';
+  const wide = w > h, big = w > CELL && h > CELL, tall = h > w;
+  const ic = big ? 120 : tall ? 80 : wide ? 76 : 52;
+  const name = `<div class="lk-pkname" style="font-size:${big ? 40 : tall ? 28 : wide ? 34 : 22}px;color:${on ? L('on') : '#eef2f4'}">${upper(b.label)}</div>`;
+  const sub = b.idle ? '<div class="lk-pksub">TAP THE BLOCK IN THE DESIGNER</div>'
+    : (wide || tall || big) && b.sub ? `<div class="lk-pksub">${esc(b.sub)}</div>` : '';
+  const tag = big && b.tag ? `<div class="lk-pksub">${esc(b.tag)}</div>` : '';
+  const body = wide && !big
+    ? `<div class="lk-pkrow">${icon(b.icon, ic, col)}<div style="min-width:0">${name}${sub}</div></div>`
+    : `<div class="lk-pkcol">${icon(b.icon, ic, col)}${name}${sub}${tag}</div>`;
+  const aria = `${esc(b.label)} page${on ? ', on screen now' : ''}`;
+  return `<div class="blk lk lk-pagekey${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px">
+    <button type="button" class="lk-zone lk-pkzone"${b.act ? ` data-act="${esc(b.act)}"` : ''} aria-label="${aria}"${on ? ' aria-current="page"' : ''}>
+    <span class="lk-pkbar" style="${bar}"></span>${body}</button></div>`;
 }
