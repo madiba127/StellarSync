@@ -68,3 +68,10 @@ select:focus,.input:focus,input:focus,button:focus-visible{outline:2px solid var
 .onhud{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:8px;outline:1px solid #000}
 .addpage{width:130px}
 .check.slim{height:26px}
+
+/* section frames */
+#canvas.drawing{cursor:crosshair}
+#canvas.drawing .slot,#canvas.drawing .frametab{pointer-events:none}
+#canvas .frametab{position:absolute;height:34px;background:transparent;border:0;padding:0;cursor:pointer;z-index:2}
+#canvas .frametab:hover{background:rgba(173,211,235,.06);border-radius:16px 16px 0 0}
+#canvas .lk-frame.fsel{outline:3px solid var(--accent,#4fd0f0);outline-offset:2px}

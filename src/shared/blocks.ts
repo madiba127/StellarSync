@@ -9,7 +9,7 @@ import {
 
 /** What a block shows, independent of theme. The renderer turns this into HTML. */
 export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo'
-  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'pagekey' | 'log';
+  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'pagekey' | 'log' | 'instruments' | 'bank';
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | undefined;
 export type ChipState = 'on' | 'off' | 'warn' | 'bad';
 
@@ -54,7 +54,9 @@ export interface BlockModel {
   /** master kind: the caps to draw */
   caps?: { level: 'caution' | 'warning'; lit: boolean; flash: boolean; count: number; first?: string }[];
   /** panel kind: lit capsules, each its own touch zone, in cols columns (3 unless set) */
-  cells?: { label: string; light: LightState; act?: string; flash?: boolean }[];
+  cells?: { label: string; light: LightState; act?: string; flash?: boolean; on?: boolean; warn?: LightState }[];
+  /** instruments kind: heading in degrees, speed in m/s, radar altitude in m (null away from a planet) */
+  instr?: { heading: number; speed: number; ralt: number | null };
   /** selector kind: the choices, each its own touch zone */
   options?: { label: string; icon?: string; act: string; active: boolean }[];
   /** log kind: tabs and the lines of the open one */
@@ -988,6 +990,20 @@ export const BUTTON_LOOKS: { id: string; name: string; family: 'theme' | 'aircra
   { id: 'plate', name: 'Chamfered plate', family: 'space' },
   { id: 'capsule', name: 'Energy capsule', family: 'space' },
   { id: 'holdring', name: 'Hold ring', family: 'space' },
+  { id: 'round', name: 'Round hold key', family: 'aircraft' },
+];
+
+/** Drawings for the Wide key view (2×1). */
+export const WIDE_LOOKS: { id: string; name: string }[] = [
+  { id: 'bigkey', name: 'Big key' },
+  { id: 'hazard', name: 'Big key, hazard frame' },
+  { id: 'cover', name: 'Lift cover (for hold-to-confirm actions)' },
+];
+
+/** Drawings for the Slider view (2×1). */
+export const SLIDE_LOOKS: { id: string; name: string }[] = [
+  { id: 'slide', name: 'Slide to engage' },
+  { id: 'eject', name: 'Slide to eject (red)' },
 ];
 
 /** Actions the game wants held to confirm. Filled in by the app from the action list. */
@@ -998,7 +1014,10 @@ export function actionModel(f: TelemetryFrame, opts: BlockOptions, view = 'butto
   const label = opts.label || preset?.label || opts.action || 'Action';
   const icon = opts.icon || preset?.icon || 'flightready';
   const st = preset?.state?.(f) ?? null;
-  const look = view === 'lever' ? 'lever' : view === 'slide' ? 'slide' : opts.look && opts.look !== 'standard' ? opts.look : undefined;
+  const look = view === 'lever' ? 'lever'
+    : view === 'slide' ? (opts.look === 'eject' ? 'eject' : 'slide')
+    : view === 'wide' ? (WIDE_LOOKS.some((l) => l.id === opts.look) ? opts.look : 'bigkey')
+    : opts.look && opts.look !== 'standard' ? opts.look : undefined;
   const hold = !!opts.action && HOLD_TO_CONFIRM.has(opts.action);
   if (look) {
     const light: LightState = st ? st.light ?? (st.on ? 'on' : 'off') : 'off';
@@ -1014,6 +1033,7 @@ BLOCKS.push({
     v('button', 'Button', 1, 1, (f, _c, o) => actionModel(f, o, 'button')),
     v('lever', 'Lever', 1, 2, (f, _c, o) => actionModel(f, o, 'lever')),
     v('slide', 'Slider', 2, 1, (f, _c, o) => actionModel(f, o, 'slide')),
+    v('wide', 'Wide key', 2, 1, (f, _c, o) => actionModel(f, o, 'wide')),
   ],
 });
 
@@ -1102,6 +1122,67 @@ BLOCKS.push({
     v('tall', 'Tall', 1, 2, (_f, c, o) => pageKey(c, o, 'tall')),
     v('large', 'Large', 2, 2, (_f, c, o) => pageKey(c, o, 'large')),
   ],
+});
+
+/** Systems that have separate ON and OFF actions in the game, for the split key. state reads the matching toggle preset. */
+export const SPLIT_PAIRS: { id: string; label: string; icon: string; on: string; off: string; state: string; onLight?: LightState; words?: [string, string] }[] = [
+  { id: 'lights', label: 'Lights', icon: 'lights', on: 'v_lights_on', off: 'v_lights_off', state: 'v_lights' },
+  { id: 'vtol', label: 'VTOL', icon: 'vtol', on: 'v_vtol_on', off: 'v_vtol_off', state: 'v_vtol_toggle' },
+  { id: 'decouple', label: 'Decoupled', icon: 'decouple', on: 'v_ifcs_vector_decoupling_on', off: 'v_ifcs_vector_decoupling_off', state: 'v_ifcs_vector_decoupling_toggle', onLight: 'caution' },
+  { id: 'limiter', label: 'Limiter', icon: 'limiter', on: 'v_ifcs_speed_limiter_on', off: 'v_ifcs_speed_limiter_off', state: 'v_ifcs_speed_limiter_toggle' },
+  { id: 'gsafe', label: 'G-safe', icon: 'gsafe', on: 'v_ifcs_gsafe_on', off: 'v_ifcs_gsafe_off', state: 'v_ifcs_toggle_gforce_safety' },
+  { id: 'gear', label: 'Gear', icon: 'gear', on: 'v_deploy_landing_system', off: 'v_retract_landing_system', state: 'v_toggle_landing_system', words: ['DOWN', 'UP'] },
+  { id: 'power', label: 'Power', icon: 'power', on: 'v_power_set_on', off: 'v_power_set_off', state: 'v_power_toggle' },
+  { id: 'shields', label: 'Shields', icon: 'shield', on: 'v_power_set_shields_on', off: 'v_power_set_shields_off', state: 'v_power_toggle_shields' },
+  { id: 'weapons', label: 'Weapons', icon: 'weapons', on: 'v_power_set_weapons_on', off: 'v_power_set_weapons_off', state: 'v_power_toggle_weapons' },
+  { id: 'thrusters', label: 'Thrusters', icon: 'thrust', on: 'v_power_set_thrusters_on', off: 'v_power_set_thrusters_off', state: 'v_power_toggle_thrusters' },
+  { id: 'gravity', label: 'Gravity comp', icon: 'gravity', on: 'v_ifcs_gravity_compensation_on', off: 'v_ifcs_gravity_compensation_off', state: '' },
+  { id: 'prox', label: 'Prox assist', icon: 'prox', on: 'v_ifcs_proximity_assist_on', off: 'v_ifcs_proximity_assist_off', state: '' },
+];
+
+/** The lit half follows what the ship reports; with no report (or no ship) neither half is lit. */
+function splitModel(f: TelemetryFrame, o: BlockOptions): BlockModel {
+  const p = SPLIT_PAIRS.find((x) => x.id === o.action) ?? SPLIT_PAIRS[0]!;
+  const st = p.state ? ACTION_PRESETS.find((x) => x.action === p.state)?.state?.(f) ?? null : null;
+  const moving = st?.light === 'moving';
+  return {
+    kind: 'selector', look: 'onoff', label: p.label, icon: p.icon, idle: !veh(f),
+    light: moving ? 'moving' : p.onLight ?? 'on',
+    options: [
+      { label: p.words?.[0] ?? 'ON', act: p.on, active: !!st && st.on && !moving },
+      { label: p.words?.[1] ?? 'OFF', act: p.off, active: !!st && !st.on && !moving },
+    ],
+  };
+}
+
+BLOCKS.push({
+  id: 'split_key', name: 'ON / OFF key', category: 'actions', field: 'separate ON and OFF game actions · the lit half shows what the ship reports', zones: true,
+  views: [v('split', 'Split key', 1, 1, (f, _c, o) => splitModel(f, o))],
+});
+
+BLOCKS.push({
+  id: 'power_bank', name: 'Power switches', category: 'actions', field: 'state.power, annunciators pwr/thr/shld/wpn · each switch sends its power toggle', zones: true,
+  views: [v('bank', 'Switch bank', 2, 1, (f) => {
+    const a = veh(f)?.annunciators;
+    const sw: [string, string, keyof NonNullable<typeof a>][] = [['POWER', 'v_power_toggle', 'pwr'], ['THRUST', 'v_power_toggle_thrusters', 'thr'], ['SHIELDS', 'v_power_toggle_shields', 'shld'], ['WEAPONS', 'v_power_toggle_weapons', 'wpn']];
+    return {
+      kind: 'bank', label: 'Power', icon: 'power', idle: !veh(f),
+      cells: sw.map(([label, act, k]) => {
+        const st = ACTION_PRESETS.find((x) => x.action === act)?.state?.(f) ?? null;
+        const l = lamp(a?.[k]);
+        return { label, act, on: !!st?.on, light: st?.on ? 'on' : 'off', warn: l.state === 'bad' ? 'warning' : l.state === 'warn' ? 'caution' : undefined, flash: l.flash };
+      }),
+    };
+  })],
+});
+
+BLOCKS.push({
+  id: 'flight_instruments', name: 'Flight instruments', category: 'flight', field: 'instruments.heading, speed, radar_altitude (radar altitude shows only near a planet)',
+  views: (['stack', 'row'] as const).map((id) => v(id, id === 'stack' ? 'Stacked' : 'Row', id === 'stack' ? 2 : 3, id === 'stack' ? 2 : 1, (f) => {
+    const i = inst(f);
+    if (!i) return { kind: 'instruments', look: id, label: 'Flight', idle: true };
+    return { kind: 'instruments', look: id, label: 'Flight', instr: { heading: i.heading, speed: i.speed, ralt: i.altitude == null ? null : i.radar_altitude } };
+  })),
 });
 
 BLOCKS.push({

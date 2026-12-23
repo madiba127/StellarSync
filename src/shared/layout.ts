@@ -17,6 +17,16 @@ export interface Placed {
   theme?: ThemeName;
 }
 
+/** A titled frame drawn around a group of blocks, like the POWER or GEAR sections of a cockpit panel. */
+export interface Frame {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface Layout {
   id: string;
   name: string;
@@ -26,6 +36,8 @@ export interface Layout {
   items: Placed[];
   /** open this page by itself when the player boards a ship or gets out; at most one page for each */
   auto?: PageContext;
+  /** section frames; blocks wholly inside one are drawn a little smaller to make room for its title */
+  frames?: Frame[];
 }
 
 /** Nominal cell size and gap, in CSS pixels, before the grid is scaled to fit the screen. */
@@ -91,6 +103,36 @@ export function place(layout: Layout, block: string, view: string, at?: { x: num
   return item;
 }
 
+/** Room a frame takes for its title strip and edges, in unscaled pixels. */
+export const FRAME_TITLE = 34;
+export const FRAME_EDGE = 8;
+
+type Rect = Pick<Placed, 'x' | 'y' | 'w' | 'h'>;
+const px = (n: number) => PAD + n * (CELL + GAP);
+const span = (n: number) => n * CELL + (n - 1) * GAP;
+
+export const inside = (it: Rect, f: Rect) => it.x >= f.x && it.y >= f.y && it.x + it.w <= f.x + f.w && it.y + it.h <= f.y + f.h;
+
+/** The frame a block sits wholly inside, if any. */
+export const frameOf = (layout: Pick<Layout, 'frames'>, it: Rect): Frame | undefined => layout.frames?.find((f) => inside(it, f));
+
+/** Where a block inside a frame is drawn: the frame's cells shrink evenly so the title strip fits above them. */
+export function placeInFrame(f: Rect, it: Rect): { left: number; top: number; scale: number } {
+  const fw = span(f.w), fh = span(f.h);
+  const scale = Math.min((fw - 2 * FRAME_EDGE) / fw, (fh - FRAME_TITLE - FRAME_EDGE) / fh);
+  const ox = px(f.x) + (fw - fw * scale) / 2, oy = px(f.y) + FRAME_TITLE;
+  return { left: ox + (px(it.x) - px(f.x)) * scale, top: oy + (px(it.y) - px(f.y)) * scale, scale };
+}
+
+/** The frame's own box, reaching into the gaps around its cells. */
+export const frameBox = (f: Rect) => ({ left: px(f.x) - GAP / 2 + 1, top: px(f.y) - GAP / 2 + 1, width: span(f.w) + GAP - 2, height: span(f.h) + GAP - 2 });
+
+/** Frames may not overlap each other or leave the grid. */
+export function frameFits(frames: Frame[], cand: Rect, cols: number, rows: number, ignoreId?: string): boolean {
+  if (cand.w < 1 || cand.h < 1 || cand.x < 0 || cand.y < 0 || cand.x + cand.w > cols || cand.y + cand.h > rows) return false;
+  return !frames.some((f) => f.id !== ignoreId && overlaps(f, cand));
+}
+
 /** Drop items that no longer fit (e.g. after a smaller screen was picked) and unknown blocks. Returns how many were removed. */
 export function normalise(layout: Layout): number {
   const kept: Placed[] = [];
@@ -100,6 +142,7 @@ export function normalise(layout: Layout): number {
   }
   const removed = layout.items.length - kept.length;
   layout.items = kept;
+  if (layout.frames) layout.frames = layout.frames.filter((f, i, all) => frameFits(all.slice(0, i), f, layout.cols, layout.rows));
   return removed;
 }
 
@@ -164,5 +207,6 @@ export function reflow(layout: Layout, cols: number, rows: number): Placed[] {
   layout.cols = cols;
   layout.rows = rows;
   layout.items = keep;
+  if (layout.frames) layout.frames = layout.frames.filter((f) => frameFits([], f, cols, rows));
   return dropped;
 }

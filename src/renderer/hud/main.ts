@@ -1,7 +1,9 @@
 import type { AlertLevel } from '../../shared/alerts';
 import { HOLD_TO_CONFIRM, findView } from '../../shared/blocks';
 import { commandFromAct } from '../../shared/control';
-import { gridPx, type Placed } from '../../shared/layout';
+import { frameOf, gridPx, placeInFrame, type Placed } from '../../shared/layout';
+import { effectivePalette } from '../../shared/lights';
+import { frameHtml } from '../looks';
 import { CONFIRM_HOLD_MS, Live, cellLeft } from '../live';
 
 const live = await new Live().init();
@@ -23,11 +25,16 @@ function build(): void {
   const l = live.layout;
   grid.replaceChildren();
   cells.clear();
+  const accent = effectivePalette(live.settings.lights?.palette).warning;
+  grid.insertAdjacentHTML('beforeend', (l.frames ?? []).map((f) => frameHtml(f, accent)).join(''));
   for (const it of l.items) {
     const el = document.createElement('div');
     el.className = 'cell';
-    el.style.left = `${cellLeft(it.x)}px`;
-    el.style.top = `${cellLeft(it.y)}px`;
+    const fr = frameOf(l, it);
+    const at = fr ? placeInFrame(fr, it) : { left: cellLeft(it.x), top: cellLeft(it.y), scale: 1 };
+    el.style.left = `${at.left}px`;
+    el.style.top = `${at.top}px`;
+    if (at.scale !== 1) { el.style.transformOrigin = '0 0'; el.style.transform = `scale(${at.scale})`; }
     const def = findView(it.block, it.view)?.def;
     if (def?.action && it.opts?.action) {
       if (it.view === 'slide') wireSlide(el, it);
@@ -133,7 +140,7 @@ let queued = false;
 function draw(): void {
   queued = false;
   const l = live.layout;
-  const key = JSON.stringify([l.id, l.cols, l.rows, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h, i.opts?.action])]);
+  const key = JSON.stringify([l.id, l.cols, l.rows, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h, i.opts?.action]), l.frames, live.settings.lights?.palette.warning]);
   if (key !== layoutKey) { layoutKey = key; build(); }
   const ctx = live.ctx();
   for (const it of l.items) {

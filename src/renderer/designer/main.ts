@@ -1,12 +1,13 @@
 import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/alerts';
-import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, PAGE_ICONS, findView, type BlockDef, type BlockOptions, type Category } from '../../shared/blocks';
+import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, PAGE_ICONS, SLIDE_LOOKS, SPLIT_PAIRS, WIDE_LOOKS, findView, type BlockDef, type BlockOptions, type Category } from '../../shared/blocks';
 import { LOG_TABS, shownTabs } from '../../shared/gamelog';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
 import type { PageContext } from '../../shared/pages';
-import { CELL, GAP, PAD, fits, gridFor, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
+import { CELL, GAP, PAD, fits, frameFits, frameOf, gridFor, placeInFrame, type Frame, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
 import type { Settings } from '../../shared/settings';
 import { Live, cellLeft } from '../live';
+import { frameHtml } from '../looks';
 
 type Attrs = Record<string, string | number | boolean | EventListener | undefined>;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...kids: (Node | string | null | undefined | false)[]): HTMLElementTagNameMap[K] {
@@ -28,6 +29,9 @@ const live = await new Live().init();
 live.editing = live.control.page;
 let displays: DisplayInfo[] = await window.hud.listDisplays();
 let selected: string | null = null;
+/** the section frame being edited, and whether the next drag on the display draws a new one */
+let selectedFrame: string | null = null;
+let drawingFrame = false;
 let rsiShips: { name: string; url: string; ctm: string | null }[] | null = null;
 let currentArt: ShipArt | null = null;
 
@@ -315,8 +319,19 @@ function buildCanvas(): void {
   for (let x = 0; x < l.cols; x++) for (let y = 0; y < l.rows; y++) {
     canvas.append(h('div', { class: 'gridcell', style: `left:${cellLeft(x)}px;top:${cellLeft(y)}px;width:${CELL}px;height:${CELL}px` }));
   }
+  const accent = effectivePalette(live.settings.lights?.palette).warning;
+  for (const f of l.frames ?? []) {
+    canvas.insertAdjacentHTML('beforeend', frameHtml(f, accent));
+    const box = canvas.lastElementChild as HTMLElement;
+    if (f.id === selectedFrame) box.classList.add('fsel');
+    const tab = h('button', { type: 'button', class: 'frametab', 'aria-label': `${f.title} frame, select to edit`, style: `left:${box.style.left};top:${box.style.top};width:${box.style.width}` });
+    tab.addEventListener('pointerdown', (e) => { e.stopPropagation(); selected = null; selectedFrame = f.id; drawingFrame = false; renderAll(); });
+    canvas.append(tab);
+  }
   for (const it of l.items) {
-    const el = h('div', { class: `slot${it.uid === selected ? ' sel' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${findView(it.block, it.view)?.def.name ?? it.block}, select to edit`, style: `left:${cellLeft(it.x)}px;top:${cellLeft(it.y)}px` });
+    const fr = frameOf(l, it);
+    const at = fr ? placeInFrame(fr, it) : { left: cellLeft(it.x), top: cellLeft(it.y), scale: 1 };
+    const el = h('div', { class: `slot${it.uid === selected ? ' sel' : ''}`, tabindex: 0, role: 'button', 'aria-label': `${findView(it.block, it.view)?.def.name ?? it.block}, select to edit`, style: `left:${at.left}px;top:${at.top}px${at.scale !== 1 ? `;transform-origin:0 0;transform:scale(${at.scale})` : ''}` });
     el.addEventListener('pointerdown', (e) => startMove(e, it));
     el.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { selected = it.uid; renderAll(); }
@@ -347,7 +362,7 @@ function startMove(e: PointerEvent, it: Placed): void {
     el.removeEventListener('pointerup', up);
     el.classList.remove('dragging');
     ghost(null);
-    if (!moved) { selected = it.uid; renderAll(); return; }
+    if (!moved) { selected = it.uid; selectedFrame = null; renderAll(); return; }
     if (fits(layout().items, { ...target, w: it.w, h: it.h }, layout().cols, layout().rows, it.uid)) {
       mutateLayout((l) => { const x = l.items.find((i) => i.uid === it.uid); if (x) Object.assign(x, target); });
     }
@@ -358,7 +373,7 @@ function startMove(e: PointerEvent, it: Placed): void {
 
 function drawCanvas(): void {
   const l = layout();
-  const key = JSON.stringify([l.id, l.cols, l.rows, selected, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h])]);
+  const key = JSON.stringify([l.id, l.cols, l.rows, selected, selectedFrame, l.frames, live.settings.lights?.palette.warning, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h])]);
   if (key !== canvasKey) { canvasKey = key; buildCanvas(); }
   const ctx = live.ctx();
   for (const it of l.items) {
@@ -380,7 +395,8 @@ function removeSelected(uid: string): void {
 function renderPanel(): void {
   const panel = $('panel');
   const it = layout().items.find((i) => i.uid === selected);
-  panel.replaceChildren(...(it ? blockPanel(it) : generalPanel()));
+  const fr = layout().frames?.find((f) => f.id === selectedFrame);
+  panel.replaceChildren(...(it ? blockPanel(it) : fr ? framePanel(fr) : generalPanel()));
 }
 
 function setItem(uid: string, fn: (p: Placed) => void): void {
@@ -420,12 +436,15 @@ function blockPanel(it: Placed): Node[] {
   if (def.action) nodes.push(...actionSettings(it));
   if (it.block === 'page_button') nodes.push(...pageButtonSettings(it));
   if (def.action && it.view === 'button') nodes.push(lookPicker(it));
+  if (def.action && it.view === 'wide') nodes.push(simpleLookPicker(it, WIDE_LOOKS, 'bigkey', 'Lift cover suits hold-to-confirm actions like self destruct: the cover lifts while you hold.'));
+  if (def.action && it.view === 'slide') nodes.push(simpleLookPicker(it, SLIDE_LOOKS, 'slide', 'Drag the knob all the way across to send the action.'));
+  if (it.block === 'split_key') nodes.push(splitPicker(it));
   if (it.block === 'master') nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Cap style' }), h('div', { class: 'seg' },
     ...([['aircraft', 'Aircraft'], ['space', 'Space']] as const).map(([id, label]) => h('button', {
       class: `btn small${(it.opts?.look === 'space' ? 'space' : 'aircraft') === id ? ' on' : ''}`, text: label,
       onclick: () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: id === 'space' ? 'space' : undefined }; }),
     })))));
-  if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips', 'pagekey'].includes(model.kind)) nodes.push(...blockLights(it));
+  if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips', 'pagekey', 'bank'].includes(model.kind)) nodes.push(...blockLights(it));
   if (it.block === 'gamelog') nodes.push(tabPicker(it), ...logSettings());
   if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
 
@@ -514,6 +533,25 @@ function logSettings(): Node[] {
   ];
 }
 
+/** A plain list of drawings for views that have their own set (Wide key, Slider). */
+function simpleLookPicker(it: Placed, looks: { id: string; name: string }[], def: string, note: string): Node {
+  const cur = looks.some((l) => l.id === it.opts?.look) ? it.opts!.look! : def;
+  const sel = h('select', { 'aria-label': 'Button look' }) as HTMLSelectElement;
+  sel.append(...looks.map((l) => h('option', { value: l.id, text: l.name, selected: l.id === cur })));
+  sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: sel.value === def ? undefined : sel.value }; }));
+  return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Button look' }), sel, h('div', { class: 'note', text: note }));
+}
+
+/** Which system an ON / OFF key controls. Only systems the game gives separate ON and OFF actions for are listed. */
+function splitPicker(it: Placed): Node {
+  const sel = h('select', { 'aria-label': 'System' }) as HTMLSelectElement;
+  const cur = it.opts?.action ?? SPLIT_PAIRS[0]!.id;
+  sel.append(...SPLIT_PAIRS.map((p) => h('option', { value: p.id, text: p.label, selected: p.id === cur })));
+  sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, action: sel.value }; }));
+  return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'System' }), sel,
+    h('div', { class: 'note', text: 'Gravity comp and Prox assist have no state in the telemetry, so neither half lights for them.' }));
+}
+
 function lookPicker(it: Placed): Node {
   const sel = h('select', { 'aria-label': 'Button look' }) as HTMLSelectElement;
   const cur = it.opts?.look ?? 'standard';
@@ -524,7 +562,7 @@ function lookPicker(it: Placed): Node {
   }
   sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: sel.value === 'standard' ? undefined : sel.value }; }));
   return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Button look' }), sel,
-    h('div', { class: 'note', text: 'Switch to the Lever view for a gear handle, or Slider for slide to engage. Guarded switch and Hold ring suit hold-to-confirm actions like eject.' }));
+    h('div', { class: 'note', text: 'Switch to the Lever view for a gear handle, Slider for slide to engage, or Wide key for a big key or lift cover. Guarded switch, Hold ring and Round hold key suit hold-to-confirm actions like eject.' }));
 }
 
 /** One row per light state: a colour picker, plus a reset when reset is given. */
@@ -684,6 +722,48 @@ function autoPicker(): HTMLElement {
   return sel;
 }
 
+function setFrame(id: string, fn: (f: Frame) => void): void {
+  mutateLayout((l) => { const f = l.frames?.find((x) => x.id === id); if (f) fn(f); });
+}
+
+function framePanel(f: Frame): Node[] {
+  const title = h('input', { type: 'text', value: f.title, maxlength: 24, 'aria-label': 'Frame title' }) as HTMLInputElement;
+  title.addEventListener('change', () => setFrame(f.id, (x) => { x.title = title.value.trim() || 'Section'; }));
+  const inner = layout().items.filter((it) => frameOf(layout(), it)?.id === f.id).length;
+  const cut = layout().items.filter((it) => !frameOf(layout(), it) && it.x < f.x + f.w && f.x < it.x + it.w && it.y < f.y + f.h && f.y < it.y + it.h).length;
+  return [
+    h('div', { class: 'row between' }, h('span', { class: 'eyebrow accent', text: 'Section frame' }), h('button', { class: 'btn small', text: 'Done', onclick: () => { selectedFrame = null; renderAll(); } })),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Title' }), title),
+    h('div', { class: 'note', text: `${f.w} × ${f.h} squares, starting at column ${f.x + 1}, row ${f.y + 1}. ${inner} ${inner === 1 ? 'block sits' : 'blocks sit'} inside and ${inner === 1 ? 'is' : 'are'} drawn a little smaller to make room for the title.` }),
+    cut ? h('div', { class: 'note warn', text: `${cut} ${cut === 1 ? 'block crosses' : 'blocks cross'} the frame's edge and ${cut === 1 ? 'is' : 'are'} drawn at full size. Move ${cut === 1 ? 'it' : 'them'} wholly inside or outside.` }) : null,
+    h('div', { class: 'row', style: 'margin-top:auto' },
+      h('button', { class: 'btn', style: 'flex:1', text: 'Redraw', onclick: () => { removeFrame(f.id); startFrameDraw(); } }),
+      h('button', { class: 'btn danger', style: 'flex:1', text: 'Remove frame', onclick: () => { removeFrame(f.id); renderAll(); } })),
+  ].filter(Boolean) as Node[];
+}
+
+function removeFrame(id: string): void {
+  mutateLayout((l) => { l.frames = (l.frames ?? []).filter((x) => x.id !== id); if (!l.frames.length) delete l.frames; });
+  selectedFrame = null;
+}
+
+function startFrameDraw(): void {
+  selected = null; selectedFrame = null; drawingFrame = true;
+  renderAll();
+  toast('Drag across the squares the frame should cover.');
+}
+
+function frameSettings(): Node[] {
+  const frames = layout().frames ?? [];
+  return [
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Section frames' }),
+    h('div', { class: 'note', text: 'A titled frame groups blocks, like POWER or GEAR on a cockpit panel. Blocks wholly inside it shrink a little to fit the title.' }),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' },
+      h('button', { class: `btn small${drawingFrame ? ' on' : ''}`, text: drawingFrame ? 'Drag on the display…' : 'Draw a frame', onclick: () => (drawingFrame ? (drawingFrame = false, renderAll()) : startFrameDraw()) }),
+      ...frames.map((f) => h('button', { class: 'btn small', text: f.title, onclick: () => { selectedFrame = f.id; renderAll(); } }))),
+  ];
+}
+
 function generalPanel(): Node[] {
   const s = live.settings;
   const host = h('input', { type: 'text', value: s.host, 'aria-label': 'Host' }) as HTMLInputElement;
@@ -707,6 +787,7 @@ function generalPanel(): Node[] {
     h('div', { class: `note${live.control.autoPages ? '' : ' warn'}`, text: live.control.autoPages
       ? 'The page opens when you board or leave a ship. You can still change page at any time, and your choice stays until you next board or leave.'
       : 'Auto switch is off, so pages only change when you press something. Turn it on next to the page list.' }),
+    ...frameSettings(),
     h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Connection' }),
     window.hud.fake ? h('div', { class: 'note warn', text: 'Demo mode: the data comes from a built-in fake game, not Star Citizen.' }) : null,
     h('div', { class: 'row' }, h('label', { class: 'group', style: 'flex:1' }, h('span', { class: 'eyebrow', text: 'Host' }), host), h('label', { class: 'group', style: 'width:110px' }, h('span', { class: 'eyebrow', text: 'Port' }), port)),
@@ -723,8 +804,46 @@ function generalPanel(): Node[] {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (e.target === canvas || (e.target as HTMLElement).classList.contains('gridcell')) { selected = null; renderAll(); }
+  const empty = e.target === canvas || (e.target as HTMLElement).classList.contains('gridcell');
+  if (drawingFrame) return void drawFrame(e);
+  if (empty) { selected = null; selectedFrame = null; renderAll(); }
 });
+
+/** Drag from one square to another to draw a frame over them. Slots are ignored while drawing. */
+function drawFrame(e: PointerEvent): void {
+  e.preventDefault();
+  e.stopPropagation();
+  const l = layout();
+  // the square under the pointer (cellAt rounds to the nearest square for dropping blocks, which is not what a drag across squares wants)
+  const under = (cx: number, cy: number) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: Math.floor(((cx - r.left) / scale - PAD) / (CELL + GAP)), y: Math.floor(((cy - r.top) / scale - PAD) / (CELL + GAP)) };
+  };
+  const clamp = (c: { x: number; y: number }) => ({ x: Math.max(0, Math.min(l.cols - 1, c.x)), y: Math.max(0, Math.min(l.rows - 1, c.y)) });
+  const a = clamp(under(e.clientX, e.clientY));
+  let rect = { ...a, w: 1, h: 1 };
+  const ok = () => frameFits(l.frames ?? [], rect, l.cols, l.rows);
+  ghost(rect, ok());
+  canvas.setPointerCapture(e.pointerId);
+  const move = (ev: PointerEvent) => {
+    const b = clamp(under(ev.clientX, ev.clientY));
+    rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1 };
+    ghost(rect, ok());
+  };
+  const up = () => {
+    canvas.removeEventListener('pointermove', move);
+    canvas.removeEventListener('pointerup', up);
+    ghost(null);
+    drawingFrame = false;
+    if (!ok()) { toast('Frames cannot overlap each other.'); renderAll(); return; }
+    const f: Frame = { id: newUid(), title: 'Section', ...rect };
+    mutateLayout((x) => { x.frames = [...(x.frames ?? []), f]; });
+    selectedFrame = f.id;
+    renderAll();
+  };
+  canvas.addEventListener('pointermove', move);
+  canvas.addEventListener('pointerup', up);
+}
 addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !(e.target instanceof HTMLInputElement)) removeSelected(selected);
 });
@@ -733,6 +852,7 @@ addEventListener('keydown', (e) => {
 
 let lastVehicle = '';
 function renderAll(): void {
+  canvas.classList.toggle('drawing', drawingFrame);
   renderBar();
   renderLink();
   renderPanel();
