@@ -56,6 +56,10 @@
 .i-thrust{--m:url('./icons/sc-thrust.svg')}
 .i-vtol{--m:url('./icons/sc-vtol.svg')}
 .i-weapons{--m:url('./icons/sc-weapons.svg')}
+/* StellarSync's own icons, see icons-own/README.md */
+.i-log{--m:url('./icons-own/log.svg')}
+.i-cog{--m:url('./icons-own/cog.svg')}
+.i-page{--m:url('./icons-own/page.svg')}
 
 .blk{box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;position:relative;font-family:'Bai Jamjuree',sans-serif;user-select:none}
 .blk .head{display:flex;align-items:center;gap:8px;text-transform:uppercase;flex:none;min-width:0}
@@ -110,3 +114,13 @@
 .lk-thumb{transform:translateX(calc(var(--slide,0) * 292px))}
 .lk-slide-fill{width:calc(80px + var(--slide,0) * 292px)}
 @media (prefers-reduced-motion: reduce){.lk-spin,.lk-blink{animation:none}}
+
+/* page buttons */
+.lk-pagekey{border-radius:12px}
+.lk-pkzone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:Montserrat,sans-serif}
+.lk-pkzone:active{background:#ffffff0d}
+.lk-pkbar{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:46%;height:5px;border-radius:3px}
+.lk-pkcol{display:flex;flex-direction:column;align-items:center;gap:12px;padding:0 12px;max-width:100%;box-sizing:border-box;text-align:center}
+.lk-pkrow{display:flex;align-items:center;gap:24px;padding:0 28px;max-width:100%;box-sizing:border-box;text-align:left}
+.lk-pkname{font-weight:700;line-height:1;letter-spacing:.12em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.lk-pksub{margin-top:6px;font:600 13px/1.2 'JetBrains Mono',monospace;letter-spacing:.12em;color:#7f8a93}

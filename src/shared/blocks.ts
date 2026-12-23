@@ -8,7 +8,7 @@ import {
 
 /** What a block shows, independent of theme. The renderer turns this into HTML. */
 export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo'
-  | 'button' | 'master' | 'panel' | 'selector' | 'alerts';
+  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'pagekey';
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | undefined;
 export type ChipState = 'on' | 'off' | 'warn' | 'bad';
 
@@ -91,6 +91,8 @@ export interface BlockOptions {
   look?: string;
   /** this block's own light colours, laid over the global palette */
   lights?: Partial<Palette>;
+  /** page button: the id of the page it opens */
+  page?: string;
 }
 
 export interface BlockDef {
@@ -1058,6 +1060,38 @@ BLOCKS.push({
     })),
     v('tabs', 'Page list', 2, 1, (_f, c) => pageTabs(c, 6, 2)),
     v('wide', 'Page list, wide', 4, 1, (_f, c) => pageTabs(c, 12, 4)),
+  ],
+});
+
+/** Icons a page button can show. log, cog and page are StellarSync's own drawings; the rest are the game's. */
+export const PAGE_ICONS: [string, string][] = [
+  ['page', 'Page'], ['ship', 'Ship'], ['helmet', 'On foot'], ['starmap', 'Map'], ['location', 'Location'], ['health', 'Health'],
+  ['log', 'Log'], ['cog', 'Settings'], ['m_flight', 'Flight'], ['m_guns', 'Guns'], ['m_mining', 'Mining'], ['m_salvage', 'Salvage'],
+  ['m_scan', 'Scanning'], ['qdrive', 'Quantum'], ['power', 'Power'], ['shield', 'Shields'], ['weapons', 'Weapons'], ['gear', 'Landing gear'],
+];
+
+const AUTO_NOTE = { ship: 'OPENS IN A SHIP', foot: 'OPENS ON FOOT' } as const;
+
+/** One button that opens one page. The label starts as the page name and can be changed in the designer. */
+function pageKey(c: Ctx, o: BlockOptions, size: string): BlockModel {
+  const pages = c.pages?.pages ?? [];
+  const i = pages.findIndex((p) => p.id === o.page);
+  const p = pages[i];
+  if (!p) return { kind: 'pagekey', look: size, label: o.page && c.pages ? 'Page gone' : 'Pick a page', icon: o.icon ?? 'page', idle: true };
+  return {
+    kind: 'pagekey', look: size, label: p.name, icon: o.icon ?? (p.auto === 'ship' ? 'ship' : p.auto === 'foot' ? 'helmet' : 'page'),
+    act: `page:${p.id}`, light: p.id === c.pages!.page ? 'on' : 'off',
+    sub: `PAGE ${i + 1} OF ${pages.length}`, tag: p.auto ? AUTO_NOTE[p.auto] : undefined,
+  };
+}
+
+BLOCKS.push({
+  id: 'page_button', name: 'Page button', category: 'actions', field: 'HUD pages · opens the page you pick, no game action needed', zones: true,
+  views: [
+    v('square', 'Square', 1, 1, (_f, c, o) => pageKey(c, o, 'square')),
+    v('wide', 'Wide', 2, 1, (_f, c, o) => pageKey(c, o, 'wide')),
+    v('tall', 'Tall', 1, 2, (_f, c, o) => pageKey(c, o, 'tall')),
+    v('large', 'Large', 2, 2, (_f, c, o) => pageKey(c, o, 'large')),
   ],
 });
 
