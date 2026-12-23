@@ -1,5 +1,6 @@
 import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/alerts';
 import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
+import { LOG_TABS, shownTabs } from '../../shared/gamelog';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
 import type { PageContext } from '../../shared/pages';
@@ -418,6 +419,7 @@ function blockPanel(it: Placed): Node[] {
       onclick: () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: id === 'space' ? 'space' : undefined }; }),
     })))));
   if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips'].includes(model.kind)) nodes.push(...blockLights(it));
+  if (it.block === 'gamelog') nodes.push(tabPicker(it), ...logSettings());
   if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
 
   nodes.push(h('div', { class: 'row', style: 'margin-top:auto' },
@@ -447,6 +449,45 @@ function actionSettings(it: Placed): Node[] {
     ? 'Tap this block on the HUD to send the action. The game also needs Game Telemetry Actions turned on, and it limits how often actions can be sent. Combat actions are not offered by the game.'
     : 'Touch actions are off. Turn them on under Connection (click an empty part of the display) to send actions to the game.' }));
   return nodes;
+}
+
+/** Which tabs a log block shows. The first one is open until another is tapped. */
+function tabPicker(it: Placed): Node {
+  const shown = shownTabs(it.opts ?? {}).map((t) => t.id);
+  return h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Tabs' }), ...LOG_TABS.map((t) => {
+    const box = h('input', { type: 'checkbox', checked: shown.includes(t.id) }) as HTMLInputElement;
+    box.addEventListener('change', () => {
+      const tabs = LOG_TABS.map((x) => x.id).filter((id) => (id === t.id ? box.checked : shown.includes(id)));
+      if (!tabs.length) { box.checked = true; return toast('A log needs at least one tab.'); }
+      setItem(it.uid, (p) => { p.opts = { ...p.opts, tabs: tabs.length === LOG_TABS.length ? undefined : tabs }; });
+    });
+    return h('label', { class: 'check slim' }, box, t.name);
+  }));
+}
+
+function logSettings(): Node[] {
+  const s = live.settings;
+  const on = h('input', { type: 'checkbox', checked: s.watchLog }) as HTMLInputElement;
+  on.addEventListener('change', () => commit((x) => { x.watchLog = on.checked; }));
+  const folder = h('input', { type: 'text', value: s.gameFolder, 'aria-label': 'Game folder', spellcheck: 'false', title: s.gameFolder }) as HTMLInputElement;
+  folder.addEventListener('change', () => commit((x) => { x.gameFolder = folder.value.trim(); }));
+  const pick = async () => {
+    if (live.holdRemote) await flush();
+    const problem = await window.hud.pickGameFolder();
+    if (problem) toast(problem);
+  };
+  const status = live.log.status;
+  return [
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Game log' }),
+    h('label', { class: 'check' }, on, 'Watch the game log'),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Game folder' }), folder),
+    h('button', { class: 'btn small', text: 'Browse…', onclick: () => void pick() }),
+    h('div', { class: `note${s.watchLog && status === 'missing' ? ' warn' : ''}`, text: !s.watchLog
+      ? 'Off. When on, the Log block shows missions, blueprints, items and fines from the Game.log file in this folder. The file is only read, never changed or sent anywhere.'
+      : status === 'missing' ? 'No Game.log in this folder. Pick the LIVE folder inside StarCitizen.' : 'Reading Game.log. The Log block starts again each time the game starts.' }),
+    h('div', { class: 'note', text: 'The game log has no aUEC amounts, so the aUEC tab records each rise and fall of your balance from telemetry, while this app is open. Every change is also saved to a file you can open in a spreadsheet.' }),
+    h('button', { class: 'btn small', text: 'Show the aUEC file', onclick: () => void window.hud.showWalletFile() }),
+  ];
 }
 
 function lookPicker(it: Placed): Node {
@@ -649,6 +690,7 @@ function generalPanel(): Node[] {
     h('div', { class: 'note', text: 'In Star Citizen: Options › Comms, FOIP, VR & Head Tracking › Game Telemetry. Turn it on and copy the passphrase here.' }),
     h('label', { class: 'check' }, acts, 'Send touch actions to the game'),
     h('div', { class: 'note', text: 'Touch actions also need Game Telemetry Actions turned on in the game. Combat actions are not available.' }),
+    ...logSettings(),
     ...lightsSettings(),
     ...alertSettings(),
     h('p', { class: 'hint', text: 'This app is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.' }),
@@ -676,6 +718,7 @@ function renderAll(): void {
 
 let queued = false;
 let lastControl = live.control;
+let lastLog = live.log.status;
 live.onChange(() => {
   if (queued) return;
   queued = true;
@@ -689,6 +732,7 @@ live.onChange(() => {
       if (!$('pages').querySelector('input')) renderBar(); // not while a page is being renamed
       if (auto && !selected) renderPanel();
     }
+    if (live.log.status !== lastLog) { lastLog = live.log.status; renderPanel(); }
     const v = live.frame.vehicle?.state?.class_name ?? '';
     if (v !== lastVehicle) { lastVehicle = v; renderPanel(); }
   });

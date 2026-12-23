@@ -2,13 +2,14 @@ import type { AlertsView } from './alerts';
 import type { ControlState } from './control';
 import type { AnnunciatorState, Availability, LinkState, TelemetryFrame, VehicleState } from './frame';
 import type { LightState, Palette } from './lights';
+import { logModel, logPerPage, type LogPanel, type LogState, type LogTab, type LogUi } from './gamelog';
 import {
   DASH, bits, clock, compassPoint, distance, duration, enumLabel, fixed, gaugePct, int, isNum, pct, signed,
 } from './format';
 
 /** What a block shows, independent of theme. The renderer turns this into HTML. */
 export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo'
-  | 'button' | 'master' | 'panel' | 'selector' | 'alerts';
+  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'log';
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | undefined;
 export type ChipState = 'on' | 'off' | 'warn' | 'bad';
 
@@ -56,6 +57,8 @@ export interface BlockModel {
   cells?: { label: string; light: LightState; act?: string; flash?: boolean }[];
   /** selector kind: the choices, each its own touch zone */
   options?: { label: string; icon?: string; act: string; active: boolean }[];
+  /** log kind: tabs and the lines of the open one */
+  log?: LogPanel;
 }
 
 export type Category = 'flight' | 'ship' | 'travel' | 'combat' | 'pilot' | 'game' | 'alerts' | 'actions';
@@ -71,6 +74,10 @@ export interface Ctx {
   alerts?: AlertsView;
   /** the HUD's pages and which one is showing */
   pages?: Pick<ControlState, 'page' | 'pages' | 'autoPages'>;
+  /** what the game log and the wallet recorded */
+  log?: LogState;
+  /** the tab and page open on the log block being drawn */
+  logUi?: LogUi;
 }
 
 export interface BlockView {
@@ -91,6 +98,8 @@ export interface BlockOptions {
   look?: string;
   /** this block's own light colours, laid over the global palette */
   lights?: Partial<Palette>;
+  /** log block: which tabs to show; unset = all */
+  tabs?: LogTab[];
 }
 
 export interface BlockDef {
@@ -1077,6 +1086,13 @@ BLOCKS.push({
     v('list', 'List 2×1', 2, 1, (_f, c) => alertList(c, 4)),
     v('tall', 'List 2×2', 2, 2, (_f, c) => alertList(c, 9)),
   ],
+});
+
+const logView = (id: string, name: string, w: number, h: number): BlockView =>
+  v(id, name, w, h, (_f, c, o) => logModel(c.log, o, c.logUi, logPerPage(w, h, o)));
+BLOCKS.push({
+  id: 'gamelog', name: 'Log', category: 'game', field: 'Game.log and state.uec_balance · tap a tab to open it', zones: true,
+  views: [logView('panel', 'Panel', 3, 2), logView('wide', 'Wide', 4, 2), logView('tall', 'Tall', 2, 3), logView('full', 'Large', 4, 3)],
 });
 
 function masterModel(c: Ctx, levels: ('caution' | 'warning')[], o: BlockOptions): BlockModel {

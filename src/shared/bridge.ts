@@ -1,5 +1,6 @@
 import type { ControlCommand, ControlState } from './control';
 import type { LinkState, TelemetryFrame } from './frame';
+import type { LogState } from './gamelog';
 import type { Settings } from './settings';
 
 export interface DisplayInfo {
@@ -40,6 +41,13 @@ export interface HudBridge {
   getControl(): Promise<ControlState>;
   /** show, hide or change page; resolves to a message when it could not be done */
   control(c: ControlCommand): Promise<string | null>;
+  /** what the game log and the wallet recorded since the game started */
+  onLog(cb: (l: LogState) => void): void;
+  getLog(): Promise<LogState>;
+  /** lets the player pick the game folder, saves it and turns the log on; resolves to a message when there is no Game.log in it */
+  pickGameFolder(): Promise<string | null>;
+  /** opens the folder with the saved list of aUEC changes */
+  showWalletFile(): Promise<void>;
   /** RSI store ships with holo-viewer models, for picking which one a vehicle is */
   rsiShips(): Promise<{ name: string; url: string; ctm: string | null }[]>;
   /** true when the app was started with --fake-game */

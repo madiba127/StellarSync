@@ -1,6 +1,7 @@
 import type { BlockModel, Tone } from '../shared/blocks';
 import { CELL, GAP, type ThemeName } from '../shared/layout';
 import { DEFAULT_LIGHTS, paletteVars, type Palette } from '../shared/lights';
+import { renderLog } from './logpanel';
 import { renderLook } from './looks';
 
 export interface Theme {
@@ -171,6 +172,9 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
     case 'spark':
       body = `<div style="width:100%;display:flex;align-items:baseline;justify-content:space-between"><span class="val" style="${valFont(midSize)};color:${valColor}">${esc(b.value)}${unit(15)}</span><span style="font:500 12px/1 'JetBrains Mono';color:${T.muted}">${esc(b.sub)}</span></div>
         <svg width="100%" height="${chh > 1 ? 160 : 60}" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polyline points="${esc(b.points)}" fill="none" stroke="${fill}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+      break;
+    case 'log':
+      body = renderLog(b.log!, T, tone, cw);
       break;
     case 'holo': {
       const size = Math.min(w - 20, h - (cw === 1 ? 46 : 56));

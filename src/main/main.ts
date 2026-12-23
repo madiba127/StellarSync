@@ -1,15 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, screen } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, screen, shell } from 'electron';
 import type { DisplayInfo, ShipArt } from '../shared/bridge';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CONTROL_FILE, type ControlCommand, type ControlState } from '../shared/control';
 import { gridFor, starterLayouts } from '../shared/layout';
 import { ContextTracker, pageFor, stepPage } from '../shared/pages';
+import { WalletWatch, mergeEntries, type LogEntry, type LogState } from '../shared/gamelog';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import fallbackActions from '../shared/actions-fallback.json';
 import { startControlServer, type ControlServer } from './control';
+import { GameLogWatcher, findGameLog } from './gamelog';
 import { TelemetryClient } from './telemetry';
+import { WalletFile } from './wallet';
 import { createShipArtStore } from './ships';
 
 // Paths: compiled to dist/main/main/main.js, app root is three levels up.
@@ -28,8 +31,8 @@ let control: ControlServer | null = null;
 const place = new ContextTracker();
 let lastFrame: TelemetryFrame | null = null;
 let lastLink: LinkState = { status: 'disconnected' };
-/** In --fake-game mode, the connection fields saved to disk stay the player's real ones. */
-let realConnection: Pick<Settings, 'host' | 'port' | 'passphrase' | 'actionsEnabled'> | null = null;
+/** In --fake-game mode, the connection and log settings saved to disk stay the player's real ones. */
+let realConnection: Pick<Settings, 'host' | 'port' | 'passphrase' | 'actionsEnabled' | 'watchLog' | 'gameFolder'> | null = null;
 const shipArt = createShipArtStore(path.join(app.getPath('userData'), 'cache'), VENDOR_DIR);
 
 function loadSettings(): Settings {
@@ -103,6 +106,47 @@ function runCommand(c: ControlCommand): string | null {
       return null;
     }
   }
+}
+
+// ---------- game log and wallet ----------
+
+const gameLog = new GameLogWatcher();
+const wallet = new WalletWatch();
+let walletFile: WalletFile;
+let money: LogEntry[] = [];
+
+/** The log block covers this game session; without a log to say when that began, it covers today. */
+const sessionStart = () => gameLog.startedAt ?? new Date().setHours(0, 0, 0, 0);
+const logState = (): LogState => ({ status: gameLog.status, entries: mergeEntries(gameLog.entries, money) });
+function pushLog(): void {
+  const s = logState();
+  for (const w of [designer, hud]) w?.webContents.send('log', s);
+}
+let moneySince = NaN;
+function refreshLog(): void {
+  const since = sessionStart();
+  if (since !== moneySince) money = walletFile.load(moneySince = since);
+  pushLog();
+}
+gameLog.on('change', refreshLog);
+gameLog.on('session', refreshLog);
+
+function watchLog(): void {
+  if (settings.watchLog) gameLog.start(settings.gameFolder);
+  else gameLog.stop();
+}
+
+function trackWallet(f: TelemetryFrame): void {
+  const s = f.actor?.state;
+  const e = wallet.update(s?.uec_balance, Date.now(), s?.player_name);
+  if (!e) return;
+  try {
+    walletFile.add(e);
+  } catch (err) {
+    console.error('Could not save the aUEC change:', (err as Error).message);
+  }
+  money.push(e);
+  pushLog();
 }
 
 function displays(): DisplayInfo[] {
@@ -198,6 +242,7 @@ function registerIpc(): void {
     const activeLayout = next.layouts.some((l) => l.id === prev.activeLayout) ? prev.activeLayout : next.layouts[0].id;
     saveSettings({ ...next, activeLayout, autoPages: prev.autoPages });
     if (prev.host !== next.host || prev.port !== next.port || prev.passphrase !== next.passphrase) connect();
+    if (prev.watchLog !== next.watchLog || prev.gameFolder !== next.gameFolder) watchLog();
     if (hud && (prev.hudDisplayId !== next.hudDisplayId || prev.hudWindowed !== next.hudWindowed)) {
       const show = hudVisible();
       const old = hud;
@@ -245,6 +290,21 @@ function registerIpc(): void {
     return artFor(className);
   });
   ipcMain.handle('ships:rsi', () => (settings.rsiHolograms ? shipArt.ships().catch(() => []) : []));
+  ipcMain.handle('log:get', () => logState());
+  ipcMain.handle('log:pick', async () => {
+    const r = await dialog.showOpenDialog(designer!, {
+      title: 'Where is Star Citizen installed? Pick the LIVE folder', defaultPath: settings.gameFolder, properties: ['openDirectory'],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const file = findGameLog(r.filePaths[0]);
+    saveSettings({ ...settings, gameFolder: file ? path.dirname(file) : r.filePaths[0], watchLog: true });
+    watchLog();
+    return file ? null : 'There is no Game.log in that folder yet. Pick the LIVE folder inside StarCitizen, or start the game once.';
+  });
+  ipcMain.handle('wallet:show', async () => {
+    if (fs.existsSync(walletFile.file)) shell.showItemInFolder(walletFile.file);
+    else await shell.openPath(path.dirname(walletFile.file));
+  });
   ipcMain.handle('control:get', () => controlState());
   ipcMain.handle('control:run', (_e, c: ControlCommand) => runCommand(c));
 }
@@ -255,6 +315,7 @@ app.whenReady().then(async () => {
   telemetry = new TelemetryClient(PROTO_DIR);
   telemetry.on('frame', (f: TelemetryFrame) => {
     lastFrame = f;
+    trackWallet(f);
     const moved = place.update(f);
     const page = moved && settings.autoPages ? pageFor(settings.layouts, moved) : undefined;
     if (page) showPage(page.id);
@@ -263,15 +324,22 @@ app.whenReady().then(async () => {
   });
   telemetry.on('link', (l: LinkState) => {
     lastLink = l;
+    if (l.status !== 'connected') wallet.reset(); // the game may come back with another account or server type
     for (const w of [designer, hud]) w?.webContents.send('link', l);
   });
   registerIpc();
+  walletFile = new WalletFile(path.join(FAKE ? fs.mkdtempSync(path.join(app.getPath('temp'), 'stellarsync-demo-')) : app.getPath('userData'), 'wallet-log.csv'));
   if (FAKE) {
     const { startFakeGame } = await import('../mock/fake-game');
     const g = await startFakeGame({ protoDir: PROTO_DIR, port: 0, passphrase: 'demo' });
-    realConnection = { host: settings.host, port: settings.port, passphrase: settings.passphrase, actionsEnabled: settings.actionsEnabled };
-    settings = { ...settings, host: '127.0.0.1', port: g.port, passphrase: 'demo', actionsEnabled: true };
+    const { startFakeLog } = await import('../mock/fake-log');
+    const gameFolder = path.dirname(walletFile.file);
+    startFakeLog(gameFolder);
+    realConnection = { host: settings.host, port: settings.port, passphrase: settings.passphrase, actionsEnabled: settings.actionsEnabled, watchLog: settings.watchLog, gameFolder: settings.gameFolder };
+    settings = { ...settings, host: '127.0.0.1', port: g.port, passphrase: 'demo', actionsEnabled: true, watchLog: true, gameFolder };
   }
+  watchLog();
+  refreshLog();
   connect();
   openDesigner();
   openHud();

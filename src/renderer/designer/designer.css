@@ -67,3 +67,4 @@ select:focus,.input:focus,input:focus,button:focus-visible{outline:2px solid var
 #panel{overflow-x:hidden}
 .onhud{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:8px;outline:1px solid #000}
 .addpage{width:130px}
+.check.slim{height:26px}
