@@ -1,3 +1,4 @@
+import type { ControlCommand, ControlState } from './control';
 import type { LinkState, TelemetryFrame } from './frame';
 import type { Settings } from './settings';
 
@@ -34,7 +35,11 @@ export interface HudBridge {
   shipArt(className: string): Promise<ShipArt>;
   pickShipImage(className: string): Promise<ShipArt>;
   clearShipImage(className: string): Promise<ShipArt>;
-  showHud(show: boolean): Promise<void>;
+  /** which page is on the HUD, whether it is shown, and automatic switching */
+  onControl(cb: (c: ControlState) => void): void;
+  getControl(): Promise<ControlState>;
+  /** show, hide or change page; resolves to a message when it could not be done */
+  control(c: ControlCommand): Promise<string | null>;
   /** RSI store ships with holo-viewer models, for picking which one a vehicle is */
   rsiShips(): Promise<{ name: string; url: string; ctm: string | null }[]>;
   /** true when the app was started with --fake-game */

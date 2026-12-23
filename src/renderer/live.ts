@@ -3,6 +3,7 @@ import { HOLD_TO_CONFIRM, Traces, actionModel, findView, type BlockModel, type C
 import fallback from '../shared/actions-fallback.json';
 import { effectivePalette } from '../shared/lights';
 import type { ActionInfo, HudBridge } from '../shared/bridge';
+import type { ControlState } from '../shared/control';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CELL, GAP, PAD, themeFor, type Layout, type Placed } from '../shared/layout';
 import type { Settings } from '../shared/settings';
@@ -18,6 +19,9 @@ export class Live {
   link: LinkState = { status: 'disconnected' };
   events: { at: number; type: string }[] = [];
   settings!: Settings;
+  control!: ControlState;
+  /** the designer edits this page while the HUD may be on another; unset = the page on the HUD */
+  editing: string | null = null;
   private traces = new Traces();
   private art = new Map<string, string | null>();
   private artRequested = new Set<string>();
@@ -30,6 +34,8 @@ export class Live {
   async init(): Promise<this> {
     const h = window.hud;
     this.settings = await h.getSettings();
+    this.control = await h.getControl();
+    h.onControl((c) => { this.control = c; this.changed(); });
     for (const a of fallback as { name: string; hold_to_confirm: boolean }[]) if (a.hold_to_confirm) HOLD_TO_CONFIRM.add(a.name);
     h.onFrame((f) => { this.frame = f; this.alerts.update(f, this.settings.alerts, this.events); this.changed(); });
     h.onLink((l) => { this.link = l; this.changed(); });
@@ -52,7 +58,8 @@ export class Live {
   changed(): void { for (const l of this.listeners) l(); }
 
   get layout(): Layout {
-    return this.settings.layouts.find((l) => l.id === this.settings.activeLayout) ?? this.settings.layouts[0];
+    const ls = this.settings.layouts;
+    return ls.find((l) => l.id === (this.editing ?? this.control.page)) ?? ls.find((l) => l.id === this.control.page) ?? ls[0];
   }
 
   resetArt(): void {
@@ -71,7 +78,7 @@ export class Live {
   };
 
   ctx(): Ctx {
-    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v), alerts: this.alerts.view() };
+    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v), alerts: this.alerts.view(), pages: this.control };
   }
 
   /** Acknowledge a master cap: it stops flashing but stays lit while the problem lasts. */

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "io.github.madiba127.stellarsync",
+  "Name": "StellarSync",
+  "Version": "0.2.0.0",
+  "Author": "madiba127",
+  "Description": "Show, hide and change pages on the StellarSync HUD. Unofficial, and not endorsed or supported by Roberts Space Industries or Cloud Imperium Games.",
+  "Category": "StellarSync",
+  "CategoryIcon": "imgs/plugin/category",
+  "Icon": "imgs/plugin/icon",
+  "URL": "https://github.com/madiba127/stellarsync",
+  "SupportURL": "https://github.com/madiba127/stellarsync/issues",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24"
+  },
+  "Actions": [
+    {
+      "Name": "HUD on / off",
+      "UUID": "io.github.madiba127.stellarsync.hud",
+      "Icon": "imgs/actions/hud",
+      "Tooltip": "Show or hide the HUD",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Name": "Hide HUD",
+          "Image": "imgs/keys/hud-off",
+          "Title": "HUD",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Name": "Show HUD",
+          "Image": "imgs/keys/hud-on",
+          "Title": "HUD",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Go to page",
+      "UUID": "io.github.madiba127.stellarsync.page",
+      "Icon": "imgs/actions/page",
+      "Tooltip": "Jump straight to one HUD page",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "ui/page.html",
+      "DisableAutomaticStates": true,
+      "DisableCaching": true,
+      "States": [
+        {
+          "Name": "Go to page",
+          "Image": "imgs/keys/page-off",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Name": "Go to page (showing)",
+          "Image": "imgs/keys/page-on",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Next page",
+      "UUID": "io.github.madiba127.stellarsync.next",
+      "Icon": "imgs/actions/next",
+      "Tooltip": "Go to the next HUD page",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/keys/next",
+          "Title": "Next",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Previous page",
+      "UUID": "io.github.madiba127.stellarsync.prev",
+      "Icon": "imgs/actions/prev",
+      "Tooltip": "Go to the previous HUD page",
+      "Controllers": [
+        "Keypad"
+      ],
+      "States": [
+        {
+          "Image": "imgs/keys/prev",
+          "Title": "Prev",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Auto switch on / off",
+      "UUID": "io.github.madiba127.stellarsync.auto",
+      "Icon": "imgs/actions/auto",
+      "Tooltip": "Turn on or off changing page by itself when you board or leave a ship",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Name": "Auto switch off",
+          "Image": "imgs/keys/auto-off",
+          "Title": "Auto",
+          "TitleAlignment": "bottom"
+        },
+        {
+          "Name": "Auto switch on",
+          "Image": "imgs/keys/auto-on",
+          "Title": "Auto",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    }
+  ]
+}

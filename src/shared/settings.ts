@@ -13,7 +13,10 @@ export interface Settings {
   /** allow touch actions to send TriggerGameAction (the game also needs Telemetry Actions turned on) */
   actionsEnabled: boolean;
   layouts: Layout[];
+  /** the page on the HUD. The main process owns this and autoPages: they change through control commands, not saves */
   activeLayout: string;
+  /** open the ship or on-foot page by itself when the player boards or leaves a ship */
+  autoPages: boolean;
   /** player's own ship pictures: class_name -> absolute image path */
   shipImages: Record<string, string>;
   /** class_name -> RSI ship page path (e.g. /pledge/ships/gladius/Gladius), for the hologram download */
@@ -33,6 +36,7 @@ export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
   hudDisplayId: null,
   hudWindowed: false,
   actionsEnabled: false,
+  autoPages: true,
   shipImages: {},
   shipLinks: {},
   rsiHolograms: false,

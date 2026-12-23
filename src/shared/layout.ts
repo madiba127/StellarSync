@@ -1,4 +1,5 @@
 import { BLOCKS, findView, type BlockOptions, type Category } from './blocks';
+import type { PageContext } from './pages';
 
 export type ThemeName = 'terminal' | 'tiles' | 'deepspace';
 export type ThemeChoice = ThemeName | 'mixed';
@@ -23,6 +24,8 @@ export interface Layout {
   rows: number;
   theme: ThemeChoice;
   items: Placed[];
+  /** open this page by itself when the player boards a ship or gets out; at most one page for each */
+  auto?: PageContext;
 }
 
 /** Nominal cell size and gap, in CSS pixels, before the grid is scaled to fit the screen. */
@@ -100,19 +103,49 @@ export function normalise(layout: Layout): number {
   return removed;
 }
 
-/** A sensible first layout for the Xeneon Edge's 12×3 grid, or any other grid. */
-export function defaultLayout(cols: number, rows: number): Layout {
-  const l: Layout = { id: 'default', name: 'Flight', cols, rows, theme: 'deepspace', items: [] };
-  const wanted: [string, string, BlockOptions?][] = [
-    ['shields', 'holo'], ['speed', 'digits'], ['heading', 'compass'], ['hull', 'digits'], ['boost', 'ring'],
-    ['hydrogen', 'ring'], ['quantum_fuel', 'ring'], ['annunciators', 'panel'], ['master_mode', 'selector'],
-    ['qt', 'summary'], ['g_meter', 'digits'], ['vsi', 'zero'], ['radar_altitude', 'digits'], ['vitals', 'list'],
-    ['action', 'button', { action: 'v_toggle_landing_system' }], ['action', 'button', { action: 'v_lights' }],
-    ['action', 'button', { action: 'v_toggle_all_doors' }], ['link', 'chips'],
-  ];
-  for (const [b, v, o] of wanted) place(l, b, v, undefined, o);
+type Wanted = [block: string, view: string, opts?: BlockOptions];
+
+/** Ready-made pages. Blocks go on in this order until the grid is full. */
+const STARTERS = {
+  main: {
+    name: 'Main', auto: undefined, blocks: [
+      ['pages', 'tabs'], ['master', 'pair'], ['alert_list', 'list'], ['contract', 'objective'], ['location', 'crumb'], ['wallet', 'digits'],
+      ['hull', 'digits'], ['shields', 'ring'], ['hydrogen', 'ring'], ['quantum_fuel', 'ring'], ['speed', 'digits'], ['crimestat', 'digits'],
+      ['vitals', 'list'], ['qt', 'summary'], ['events', 'feed'], ['universe_time', 'digits'], ['fps', 'digits'], ['ping', 'digits'],
+    ],
+  },
+  flight: {
+    name: 'Flight', auto: 'ship', blocks: [
+      ['shields', 'holo'], ['speed', 'digits'], ['heading', 'compass'], ['hull', 'digits'], ['boost', 'ring'],
+      ['hydrogen', 'ring'], ['quantum_fuel', 'ring'], ['annunciators', 'panel'], ['master_mode', 'selector'],
+      ['qt', 'summary'], ['g_meter', 'digits'], ['vsi', 'zero'], ['radar_altitude', 'digits'], ['pages', 'steps'], ['vitals', 'list'],
+      ['action', 'button', { action: 'v_toggle_landing_system' }], ['action', 'button', { action: 'v_lights' }],
+      ['action', 'button', { action: 'v_toggle_all_doors' }], ['link', 'chips'],
+    ],
+  },
+  foot: {
+    name: 'On foot', auto: 'foot', blocks: [
+      ['vitals', 'list'], ['heart_rate', 'trace'], ['body_temp', 'digits'], ['environment', 'list'], ['contract', 'objective'],
+      ['location', 'crumb'], ['pages', 'steps'], ['radiation', 'digits'], ['armistice', 'state'], ['crimestat', 'digits'],
+      ['master', 'pair'], ['alert_list', 'list'], ['contract', 'time'], ['jurisdiction', 'text'], ['wallet', 'digits'],
+      ['action', 'button', { action: 'toggleEquipHelmet' }], ['action', 'button', { action: 'v_starmap' }], ['events', 'feed'],
+      ['universe_time', 'digits'], ['link', 'chips'],
+    ],
+  },
+} satisfies Record<string, { name: string; auto?: PageContext; blocks: Wanted[] }>;
+
+export type StarterId = keyof typeof STARTERS;
+
+/** A ready-made page for this grid. Made for the Xeneon Edge's 12×3, but works on any grid. */
+export function starterLayout(id: StarterId, cols: number, rows: number): Layout {
+  const s: { name: string; auto?: PageContext; blocks: Wanted[] } = STARTERS[id];
+  const l: Layout = { id, name: s.name, cols, rows, theme: 'deepspace', items: [], ...(s.auto ? { auto: s.auto } : {}) };
+  for (const [b, v, o] of s.blocks) place(l, b, v, undefined, o);
   return l;
 }
+
+/** The pages a new player starts with. */
+export const starterLayouts = (cols: number, rows: number): Layout[] => (['main', 'flight', 'foot'] as const).map((id) => starterLayout(id, cols, rows));
 
 /**
  * Fit a layout to a new grid size (another display was picked). Blocks keep their place when they still fit,

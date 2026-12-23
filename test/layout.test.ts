@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCKS, Traces, findView } from '../src/shared/blocks';
-import { defaultLayout, fits, gridFor, gridPx, place, reflow, themeFor } from '../src/shared/layout';
+import { starterLayout, starterLayouts, fits, gridFor, gridPx, place, reflow, themeFor } from '../src/shared/layout';
 import { buildFrame, initialState } from '../src/mock/scenario';
 
 describe('grid', () => {
@@ -16,17 +16,24 @@ describe('grid', () => {
 
 describe('layout', () => {
   it('makes a default Edge layout with no overlaps', () => {
-    const l = defaultLayout(12, 3);
+    const l = starterLayout('flight', 12, 3);
     expect(l.items.length).toBeGreaterThan(12);
     for (const it of l.items) expect(fits(l.items, it, 12, 3, it.uid)).toBe(true);
   });
+  it('fills every starter page without overlaps, and each has a page switch', () => {
+    for (const [c, r] of [[12, 3], [9, 5], [16, 6]]) for (const l of starterLayouts(c, r)) {
+      for (const it of l.items) expect(fits(l.items, it, c, r, it.uid)).toBe(true);
+      expect(l.items.some((i) => i.block === 'pages'), `${l.name} ${c}×${r}`).toBe(true);
+    }
+    expect(starterLayouts(12, 3).map((l) => l.auto)).toEqual([undefined, 'ship', 'foot']);
+  });
   it('refuses a block where there is no room', () => {
-    const l = defaultLayout(2, 2);
+    const l = starterLayout('flight', 2, 2);
     expect(l.items).toHaveLength(1);
     expect(place(l, 'speed', 'digits')).toBeNull();
   });
   it('reflows to a smaller grid and reports what did not fit', () => {
-    const l = defaultLayout(12, 3);
+    const l = starterLayout('flight', 12, 3);
     const n = l.items.length;
     const dropped = reflow(l, 4, 3);
     expect(l.items.length + dropped.length).toBe(n);

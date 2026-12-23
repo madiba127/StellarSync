@@ -2,7 +2,8 @@ import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/aler
 import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, findView, type BlockDef, type Category } from '../../shared/blocks';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
-import { CELL, GAP, PAD, fits, gridFor, gridPx, newUid, place, reflow, type Layout, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
+import type { PageContext } from '../../shared/pages';
+import { CELL, GAP, PAD, fits, gridFor, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
 import type { Settings } from '../../shared/settings';
 import { Live, cellLeft } from '../live';
 
@@ -23,9 +24,9 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...
 const icon = (name: string, size = 18, color?: string) => h('span', { class: `ic i-${name}`, style: `width:${size}px;height:${size}px${color ? `;color:${color}` : ''}` });
 
 const live = await new Live().init();
+live.editing = live.control.page;
 let displays: DisplayInfo[] = await window.hud.listDisplays();
 let selected: string | null = null;
-let hudShown = true;
 let rsiShips: { name: string; url: string; ctm: string | null }[] | null = null;
 let currentArt: ShipArt | null = null;
 
@@ -46,18 +47,30 @@ function commit(mutate: (s: Settings) => void): void {
   live.settings = s;
   live.holdRemote = true;
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(async () => {
-    await window.hud.saveSettings(live.settings);
-    live.holdRemote = false;
-  }, 150);
+  saveTimer = window.setTimeout(flush, 150);
   renderAll();
+}
+async function flush(): Promise<void> {
+  clearTimeout(saveTimer);
+  const saved = live.settings;
+  await window.hud.saveSettings(saved);
+  if (live.settings === saved) live.holdRemote = false;
+}
+
+/** Edit this page, and put it on the HUD so changes show up there. */
+async function openPage(id: string): Promise<void> {
+  selected = null;
+  live.editing = id;
+  renderAll();
+  if (live.holdRemote) await flush(); // the HUD can only open a page it has been told about
+  await window.hud.control({ type: 'page', id });
 }
 
 const layout = (): Layout => live.layout;
 function mutateLayout(fn: (l: Layout) => void): void {
   commit((s) => {
-    const l = s.layouts.find((x) => x.id === s.activeLayout) ?? s.layouts[0];
-    fn(l);
+    const id = live.layout.id;
+    fn(s.layouts.find((x) => x.id === id)!);
   });
 }
 
@@ -89,7 +102,7 @@ function renderBar(): void {
     text: `Display ${i + 1}${d.primary ? ' · main' : ''} · ${d.width} × ${d.height}${d.label ? ` · ${d.label}` : ''}`,
   })));
   ($('windowed') as HTMLInputElement).checked = s.hudWindowed;
-  $('toggleHud').textContent = hudShown ? 'Hide HUD' : 'Show HUD';
+  $('toggleHud').textContent = live.control.hudVisible ? 'Hide HUD' : 'Show HUD';
 
   const themes: [ThemeChoice, string][] = [['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space'], ['mixed', 'Mixed']];
   $('themes').replaceChildren(...themes.map(([id, label]) => h('button', {
@@ -99,28 +112,44 @@ function renderBar(): void {
 
   $('pages').replaceChildren(
     ...s.layouts.map((l) => h('button', {
-      class: `btn${l.id === s.activeLayout ? ' on' : ''}`, text: l.name,
-      onclick: () => { selected = null; commit((x) => { x.activeLayout = l.id; }); },
+      class: `btn${l.id === layout().id ? ' on' : ''}`, 'data-page': l.id,
+      title: [l.id === live.control.page ? 'On the HUD now' : '', l.auto ? `Opens by itself ${AUTO_LABEL[l.auto]}` : ''].filter(Boolean).join('. ') || undefined,
+      onclick: () => void openPage(l.id),
       ondblclick: () => renamePage(l.id),
-    })),
-    h('button', { class: 'btn', text: '+', title: 'Add a page', 'aria-label': 'Add a page', onclick: addPage }),
+    }, l.id === live.control.page ? h('span', { class: 'onhud', 'aria-label': 'On the HUD now' }) : null, l.name)),
+    addPagePicker(),
   );
+  ($('autoPages') as HTMLInputElement).checked = live.control.autoPages;
 }
 
-function addPage(): void {
+const AUTO_LABEL: Record<PageContext, string> = { ship: 'when you board a ship', foot: 'when you are on foot' };
+
+function addPagePicker(): HTMLElement {
+  const sel = h('select', { 'aria-label': 'Add a page', title: 'Add a page', class: 'addpage' }) as HTMLSelectElement;
+  sel.append(...([['', '+ Add page'], ['blank', 'Blank page'], ['copy', 'Copy of this page'], ['main', 'Main (ready-made)'], ['flight', 'Flight (ready-made)'], ['foot', 'On foot (ready-made)']] as const)
+    .map(([value, text]) => h('option', { value, text })));
+  sel.addEventListener('change', () => { if (sel.value) addPage(sel.value as 'blank' | 'copy' | StarterId); });
+  return sel;
+}
+
+function addPage(kind: 'blank' | 'copy' | StarterId): void {
   const d = hudDisplayInfo();
   const g = d ? gridFor(d.width, d.height) : { cols: 12, rows: 3 };
-  commit((s) => {
-    const id = newUid();
-    s.layouts.push({ id, name: `Page ${s.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: layout().theme, items: [] });
-    s.activeLayout = id;
-  });
+  const id = newUid();
+  const cur = layout();
+  const page: Layout = kind === 'blank' ? { id, name: `Page ${live.settings.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: cur.theme, items: [] }
+    : kind === 'copy' ? { ...structuredClone(cur), id, name: `${cur.name} copy`.slice(0, 30), auto: undefined, items: cur.items.map((i) => ({ ...structuredClone(i), uid: newUid() })) }
+    : { ...starterLayout(kind, g.cols, g.rows), id, theme: cur.theme };
+  // only one page can open by itself for each place, and one the player already set up wins
+  if (page.auto && live.settings.layouts.some((l) => l.auto === page.auto)) delete page.auto;
+  commit((s) => { s.layouts.push(page); });
+  void openPage(id);
 }
 
 function renamePage(id: string): void {
   const l = live.settings.layouts.find((x) => x.id === id);
   if (!l) return;
-  const btn = [...$('pages').children].find((c) => c.textContent === l.name) as HTMLElement | undefined;
+  const btn = $('pages').querySelector<HTMLElement>(`[data-page="${id}"]`);
   const input = h('input', { type: 'text', value: l.name, 'aria-label': 'Page name', style: 'width:140px' }) as HTMLInputElement;
   const done = () => commit((s) => { const x = s.layouts.find((y) => y.id === id); if (x && input.value.trim()) x.name = input.value.trim().slice(0, 30); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = l.name; input.blur(); } });
@@ -143,7 +172,8 @@ $('display').addEventListener('change', (e) => {
   if (dropped) toast(`${dropped} block${dropped > 1 ? 's' : ''} did not fit on this display and were removed.`);
 });
 $('windowed').addEventListener('change', (e) => commit((s) => { s.hudWindowed = (e.target as HTMLInputElement).checked; }));
-$('toggleHud').addEventListener('click', () => { hudShown = !hudShown; void window.hud.showHud(hudShown); renderBar(); });
+$('toggleHud').addEventListener('click', () => void window.hud.control({ type: 'hud', show: !live.control.hudVisible }));
+$('autoPages').addEventListener('change', (e) => void window.hud.control({ type: 'auto', on: (e.target as HTMLInputElement).checked }));
 
 function toast(text: string): void {
   const t = h('div', { class: 'toast', role: 'status', text });
@@ -557,6 +587,38 @@ function shipSettings(): Node[] {
   return nodes;
 }
 
+function deletePage(): void {
+  const id = layout().id;
+  const rest = live.settings.layouts.filter((l) => l.id !== id);
+  commit((s) => { s.layouts = s.layouts.filter((l) => l.id !== id); });
+  void openPage(rest[0].id);
+}
+
+/** Page order is the order that next and previous go through. */
+function movePage(by: 1 | -1): void {
+  const id = layout().id;
+  commit((s) => {
+    const i = s.layouts.findIndex((l) => l.id === id), j = i + by;
+    if (j >= 0 && j < s.layouts.length) [s.layouts[i], s.layouts[j]] = [s.layouts[j], s.layouts[i]];
+  });
+}
+
+function autoPicker(): HTMLElement {
+  const sel = h('select', { 'aria-label': 'Open this page by itself' }) as HTMLSelectElement;
+  const cur = layout().auto ?? '';
+  for (const [value, text] of [['', 'Never'], ['ship', 'When I board a ship'], ['foot', 'When I am on foot']]) sel.append(h('option', { value, text, selected: value === cur }));
+  sel.addEventListener('change', () => {
+    const id = layout().id, auto = (sel.value || undefined) as PageContext | undefined;
+    commit((s) => {
+      for (const l of s.layouts) {
+        if (l.id === id) l.auto = auto;
+        else if (auto && l.auto === auto) delete l.auto;
+      }
+    });
+  });
+  return sel;
+}
+
 function generalPanel(): Node[] {
   const s = live.settings;
   const host = h('input', { type: 'text', value: s.host, 'aria-label': 'Host' }) as HTMLInputElement;
@@ -568,7 +630,19 @@ function generalPanel(): Node[] {
   acts.addEventListener('change', () => commit((x) => { x.actionsEnabled = acts.checked; }));
 
   const nodes: Node[] = [
-    h('span', { class: 'eyebrow accent', text: 'Connection' }),
+    h('span', { class: 'eyebrow accent', text: 'Page' }),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' },
+      h('button', { class: 'btn small', text: 'Rename page', onclick: () => renamePage(layout().id) }),
+      h('button', { class: 'btn small', text: 'Clear page', onclick: () => mutateLayout((l) => { l.items = []; }) }),
+      s.layouts.length > 1 ? h('button', { class: 'btn small danger', text: 'Delete page', onclick: deletePage }) : null),
+    s.layouts.length > 1 ? h('div', { class: 'row' },
+      h('button', { class: 'btn small', text: 'Move left', onclick: () => movePage(-1) }),
+      h('button', { class: 'btn small', text: 'Move right', onclick: () => movePage(1) })) : null,
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Open this page by itself' }), autoPicker()),
+    h('div', { class: `note${live.control.autoPages ? '' : ' warn'}`, text: live.control.autoPages
+      ? 'The page opens when you board or leave a ship. You can still change page at any time, and your choice stays until you next board or leave.'
+      : 'Auto switch is off, so pages only change when you press something. Turn it on next to the page list.' }),
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Connection' }),
     window.hud.fake ? h('div', { class: 'note warn', text: 'Demo mode: the data comes from a built-in fake game, not Star Citizen.' }) : null,
     h('div', { class: 'row' }, h('label', { class: 'group', style: 'flex:1' }, h('span', { class: 'eyebrow', text: 'Host' }), host), h('label', { class: 'group', style: 'width:110px' }, h('span', { class: 'eyebrow', text: 'Port' }), port)),
     h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Passphrase' }), pass),
@@ -577,11 +651,6 @@ function generalPanel(): Node[] {
     h('div', { class: 'note', text: 'Touch actions also need Game Telemetry Actions turned on in the game. Combat actions are not available.' }),
     ...lightsSettings(),
     ...alertSettings(),
-    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Page' }),
-    h('div', { class: 'row' },
-      h('button', { class: 'btn small', text: 'Rename page', onclick: () => renamePage(layout().id) }),
-      h('button', { class: 'btn small', text: 'Clear page', onclick: () => mutateLayout((l) => { l.items = []; }) }),
-      s.layouts.length > 1 ? h('button', { class: 'btn small danger', text: 'Delete page', onclick: () => commit((x) => { x.layouts = x.layouts.filter((l) => l.id !== x.activeLayout); x.activeLayout = x.layouts[0].id; }) }) : null),
     h('p', { class: 'hint', text: 'This app is unofficial and independent. It is neither endorsed nor supported by Roberts Space Industries or Cloud Imperium Games.' }),
   ].filter(Boolean) as Node[];
   return nodes;
@@ -606,6 +675,7 @@ function renderAll(): void {
 }
 
 let queued = false;
+let lastControl = live.control;
 live.onChange(() => {
   if (queued) return;
   queued = true;
@@ -613,6 +683,12 @@ live.onChange(() => {
     queued = false;
     renderLink();
     drawCanvas();
+    if (live.control !== lastControl) {
+      const auto = live.control.autoPages !== lastControl.autoPages;
+      lastControl = live.control;
+      if (!$('pages').querySelector('input')) renderBar(); // not while a page is being renamed
+      if (auto && !selected) renderPanel();
+    }
     const v = live.frame.vehicle?.state?.class_name ?? '';
     if (v !== lastVehicle) { lastVehicle = v; renderPanel(); }
   });

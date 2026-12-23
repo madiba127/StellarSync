@@ -1,7 +1,7 @@
 {
   "name": "stellarsync",
   "productName": "StellarSync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "madiba127",
   "description": "Unofficial building-block HUD for Star Citizen's Game Telemetry API, made for side screens like the Corsair Xeneon Edge.",
   "private": true,
@@ -14,22 +14,29 @@
     "start": "npm run build && electron .",
     "fake-game": "npm run build:main && node dist/main/mock/cli.js",
     "demo": "npm run build && electron . --fake-game",
-    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p streamdeck/tsconfig.json",
     "test": "vitest run",
     "dist": "npm run build && electron-builder --win portable nsis",
-    "dist:dir": "npm run build && electron-builder --win --dir"
+    "dist:dir": "npm run build && electron-builder --win --dir",
+    "build:streamdeck": "node streamdeck/build.mjs",
+    "pack:streamdeck": "npm run build:streamdeck && streamdeck pack streamdeck/io.github.madiba127.stellarsync.sdPlugin --output release --force"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",
-    "@grpc/proto-loader": "^0.8.1"
+    "@grpc/proto-loader": "^0.8.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@elgato/cli": "^1.10.7",
+    "@elgato/streamdeck": "^3.0.8",
     "@fontsource/bai-jamjuree": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@fontsource/montserrat": "^5.3.1",
     "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"
