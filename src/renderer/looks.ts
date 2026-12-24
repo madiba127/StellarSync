@@ -1,7 +1,7 @@
 import { commandFromAct } from '../shared/control';
 import type { BlockModel } from '../shared/blocks';
 import type { LightState } from '../shared/lights';
-import { CELL, GAP } from '../shared/layout';
+import { CELL, GAP, frameBox, type Frame } from '../shared/layout';
 
 /**
  * Drawings for the aircraft-style and space-themed buttons, the master caution caps, the annunciator
@@ -50,6 +50,8 @@ export function renderLook(b: BlockModel, cw: number, ch: number, uid: string): 
     case 'selector': return selector(b, w, h);
     case 'alerts': return alerts(b, w, h, ch);
     case 'pagekey': return pageKey(b, w, h);
+    case 'instruments': return instruments(b, w, h);
+    case 'bank': return bank(b, w, h, uid);
     default: return '';
   }
 }
@@ -166,6 +168,44 @@ function button(b: BlockModel, w: number, h: number, uid: string): string {
           <rect class="lk-slide-fill" x="20" y="78" height="80" rx="40" fill="${glow('armed', 33)}"/>${chev}
           <g class="lk-thumb"><circle cx="60" cy="118" r="32" fill="#0c2333" stroke="var(--slide-c)" stroke-width="3"/><path d="M52 106 l12 12 l-12 12" fill="none" stroke="#eaf6ff" stroke-width="4"/></g></svg>`, b, 'background:#061420;border:1px solid #17344a;border-radius:6px');
     }
+    case 'eject': {
+      return root('eject', w, h, `<div class="lk-tag" style="background:${L('warning')}">${label}</div>
+        <svg width="412" height="200" viewBox="0 0 412 200" class="lk-abs" aria-hidden="true">
+          <rect x="20" y="78" width="372" height="80" rx="40" fill="#1a0b0b" stroke="${L('warning')}" stroke-width="3" stroke-dasharray="10 6" style="filter:drop-shadow(0 0 8px ${glow('warning', 50)})"/>
+          <rect class="lk-slide-fill" x="20" y="78" height="80" rx="40" fill="${glow('warning', 30)}"/>
+          <g class="lk-thumb"><circle cx="60" cy="118" r="32" fill="#c42121" stroke="#ff8a80" stroke-width="2"/><path d="M48 124 h24 M50 118 l10 -12 l10 12 z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g></svg>
+        <div class="lk-ejtxt">SLIDE TO ${label} ›</div>`, b, 'background:#16191c;border-radius:14px');
+    }
+    case 'round': {
+      const circ = (2 * Math.PI * 74).toFixed(1);
+      const ticks = Array.from({ length: 30 }, (_, i) => {
+        const a = (i * 12 * Math.PI) / 180;
+        return `<line x1="${(100 + 88 * Math.cos(a)).toFixed(1)}" y1="${(100 + 88 * Math.sin(a)).toFixed(1)}" x2="${(100 + 94 * Math.cos(a)).toFixed(1)}" y2="${(100 + 94 * Math.sin(a)).toFixed(1)}" stroke="#4a525a" stroke-width="3"/>`;
+      }).join('');
+      const c = lit(s) ? L(s) : '#e0a060';
+      return root('round', w, h, `<svg width="200" height="200" viewBox="0 0 200 200" class="lk-abs" aria-hidden="true">${ticks}
+        <defs><radialGradient id="rg${id}" cx=".5" cy=".4" r=".7"><stop offset="0" stop-color="#2c2620"/><stop offset="1" stop-color="#14110e"/></radialGradient></defs>
+        <circle cx="100" cy="100" r="74" fill="url(#rg${id})" stroke="${lit(s) ? L(s) : '#3a424a'}" stroke-width="3"/>
+        <circle class="lk-ring" cx="100" cy="100" r="74" fill="none" stroke="${L('armed')}" stroke-width="6" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" transform="rotate(-90 100 100)" stroke-linecap="round"/></svg>
+        ${icon(b.icon, 36, c, 'position:absolute;left:82px;top:46px')}
+        <div class="lk-nm" style="top:94px;padding:0 40px;font-size:${label.length > 9 ? 13 : 17}px">${label}</div>
+        <div class="lk-vl" style="top:122px;color:${c}">${b.hold ? 'HOLD' : value}</div>`, b, 'background:#121518;border:0;border-radius:50%;box-shadow:none');
+    }
+    case 'bigkey':
+    case 'hazard': {
+      const hz = b.look === 'hazard';
+      const bar = lit(s) ? `background:${L(s)};box-shadow:0 0 10px ${glow(s)}` : 'background:#4a545c';
+      return root(b.look, w, h, `${hz ? '<div class="lk-hzframe"></div><div class="lk-hzinner"></div>' : ''}
+        <span class="lk-pkbar" style="top:${hz ? 24 : 14}px;width:60%;${bar}"></span>
+        ${icon(b.icon, 48, lit(s) ? L(s) : '#c9d2d8', 'position:absolute;left:182px;top:50px')}
+        <div class="lk-bigname" style="top:118px">${label}</div>
+        <div class="lk-corner" style="${hz ? 'right:24px;bottom:22px' : ''};color:${lit(s) ? L(s) : '#7f8a93'}">${b.hold ? 'HOLD' : value}</div>`, b, 'border-radius:12px');
+    }
+    case 'cover': {
+      return root('cover', w, h, `<div class="lk-tag" style="background:#7a1717">${label}</div>
+        <div class="lk-armed-under"><span style="color:${L('armed')}">ARMED · KEEP HOLDING</span><span class="lk-coverbar"></span></div>
+        <div class="lk-coverlid"><span class="lk-covertxt">✱ LIFT COVER</span><span class="lk-coversub">${b.hold ? 'THEN HOLD TO CONFIRM' : 'TAP TO SEND'}</span></div>`, b, 'background:#16191c;border-radius:14px');
+    }
   }
   return '';
 }
@@ -208,6 +248,7 @@ function panel(b: BlockModel, w: number, h: number): string {
 function selector(b: BlockModel, w: number, h: number): string {
   const [a, c] = b.options ?? [];
   if (!a || !c) return '';
+  if (b.look === 'onoff') return onOff(b, w, h, a, c);
   if (b.look === 'split') {
     const half = (o: typeof a, left: boolean) => {
       const col = o.active ? L('on') : '#2b4c63', txt = o.active ? L('on') : '#7ea0b6';
@@ -257,4 +298,89 @@ function pageKey(b: BlockModel, w: number, h: number): string {
   return `<div class="blk lk lk-pagekey${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px">
     <button type="button" class="lk-zone lk-pkzone"${b.act ? ` data-act="${esc(b.act)}"` : ''} aria-label="${aria}"${on ? ' aria-current="page"' : ''}>
     <span class="lk-pkbar" style="${bar}"></span>${body}</button></div>`;
+}
+
+/** Two halves in one square: ON sends the ON action, OFF the OFF action. The lit half shows what the ship reports. */
+function onOff(b: BlockModel, w: number, h: number, on: NonNullable<BlockModel['options']>[0], off: NonNullable<BlockModel['options']>[0]): string {
+  const onCol: LightState = lit(b.light) ? b.light : 'on';
+  const half = (o: typeof on, col: LightState) => {
+    const bar = o.active ? `background:${L(col)};box-shadow:0 0 8px ${glow(col)}` : 'background:#363d44';
+    return `<button type="button" class="lk-zone lk-half2" data-act="${esc(o.act)}" aria-label="${esc(b.label)} ${o.label}${o.active ? ', now' : ''}"${o.active ? ' aria-pressed="true"' : ''}>
+      <span class="lk-h2bar" style="${bar}"></span><span class="lk-h2txt" style="color:${o.active ? '#eef2f4' : '#9aa5ad'}">${o.label}</span></button>`;
+  };
+  return `<div class="blk lk lk-onoff${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px;border-radius:12px">
+    <div class="lk-oftitle">${icon(b.icon, 20, '#8fd8ef')}${upper(b.label)}</div>
+    <div class="lk-ofrow">${half(on, b.light === 'moving' ? 'moving' : onCol)}${half(off, b.light === 'moving' ? 'moving' : 'caution')}</div></div>`;
+}
+
+/** Four bat switches with lamps. A red or amber ring marks a system the ship's own warning lamps flag. */
+function bank(b: BlockModel, w: number, h: number, uid: string): string {
+  const id = esc(uid);
+  const sw = (c: NonNullable<BlockModel['cells']>[0]) => {
+    const tip = c.on ? 36 : 104;
+    const lampCol: LightState = c.warn ?? (c.on ? 'on' : 'off');
+    return `<button type="button" class="lk-zone lk-sw" data-act="${esc(c.act ?? '')}" aria-label="${esc(c.label)} ${c.on ? 'on' : 'off'}${c.warn ? ', flagged' : ''}">
+      ${led(lampCol === 'off' ? undefined : lampCol, 'left:36px;top:4px', c.warn && c.flash ? 'lk-blink' : '')}
+      <span class="lk-swwell" style="${c.warn ? `box-shadow:0 0 0 2px ${L(c.warn)}` : ''}"></span>
+      <svg width="84" height="170" viewBox="0 0 84 170" class="lk-abs" aria-hidden="true">${CHROME(`${id}${esc(c.label)}`)}
+        <circle cx="42" cy="74" r="13" fill="#2c3237" stroke="#4d555c" stroke-width="2"/>
+        <path d="M37 74 L39 ${tip} L45 ${tip} L47 74 Z" fill="url(#chr${id}${esc(c.label)})"/><circle cx="42" cy="${tip}" r="7" fill="#e6ebee"/></svg>
+      <span class="lk-swname">${esc(c.label)}</span><span class="lk-swstate" style="color:${c.on ? L('on') : '#6f7a83'}">${c.on ? 'ON' : 'OFF'}</span></button>`;
+  };
+  return `<div class="blk lk lk-bank${b.idle ? ' idle' : ''}" style="width:${w}px;height:${h}px;border-radius:12px"><div class="lk-bankrow">${(b.cells ?? []).map(sw).join('')}</div></div>`;
+}
+
+/** Heading tape across the top, speed and radar altitude tapes below (stack, 2×2) or beside it (row, 3×1). */
+function instruments(b: BlockModel, w: number, h: number): string {
+  const i = b.instr;
+  const row = b.look === 'row';
+  const head = (tw: number) => {
+    if (!i) return '';
+    const px = 3.2, cx = tw / 2, hd = i.heading;
+    let out = '';
+    for (let d = Math.ceil((hd - 70) / 5) * 5; d <= hd + 70; d += 5) {
+      const x = cx + (d - hd) * px;
+      if (x < 10 || x > tw - 10) continue;
+      const dd = ((d % 360) + 360) % 360, big = dd % 15 === 0;
+      out += `<line x1="${x.toFixed(1)}" y1="${big ? 56 : 62}" x2="${x.toFixed(1)}" y2="70" stroke="#5d7584" stroke-width="2"/>`;
+      if (big && Math.abs(x - cx) > 58) {
+        const lab = ({ 0: 'N', 90: 'E', 180: 'S', 270: 'W' } as Record<number, string>)[dd] ?? String(dd);
+        out += `<text x="${x.toFixed(1)}" y="44" text-anchor="middle" class="lk-tk" style="fill:${lab.length === 1 ? '#4fd0f0' : '#cfe7f2'}">${lab}</text>`;
+      }
+    }
+    return `<svg width="${tw}" height="76" viewBox="0 0 ${tw} 76" aria-hidden="true">${out}
+      <rect x="${cx - 40}" y="4" width="80" height="34" rx="4" fill="#06141c" stroke="#4fd0f0" stroke-width="2"/>
+      <text x="${cx}" y="29" text-anchor="middle" style="font:600 20px 'JetBrains Mono',monospace;fill:#7fe3ff">${Math.round(hd) % 360}°</text>
+      <path d="M${cx - 7} 38 L${cx} 47 L${cx + 7} 38 Z" fill="#4fd0f0"/></svg>`;
+  };
+  const tape = (tw: number, th: number, value: number | null, unit: string, step: number, every: number) => {
+    if (value == null) return `<div class="lk-inst lk-noread" style="width:${tw}px;height:${th}px">NO<br>READING</div>`;
+    const cy = th / 2, ppu = 4.4 / (step / 5);
+    let out = '';
+    for (let v = Math.floor((value - cy / ppu) / step) * step; v <= value + cy / ppu; v += step) {
+      const y = cy - (v - value) * ppu;
+      if (y < 6 || y > th - 6 || v < 0) continue;
+      const big = v % every === 0;
+      out += `<line x1="${tw - (big ? 26 : 14)}" y1="${y.toFixed(1)}" x2="${tw - 4}" y2="${y.toFixed(1)}" stroke="#5d7584" stroke-width="2"/>`;
+      if (big && Math.abs(y - cy) > 42) out += `<text x="${tw - 34}" y="${(y + 5).toFixed(1)}" text-anchor="end" class="lk-tk">${v}</text>`;
+    }
+    const bw = tw - 26;
+    return `<div class="lk-inst" style="width:${tw}px;height:${th}px"><svg width="${tw}" height="${th}" viewBox="0 0 ${tw} ${th}" class="lk-abs" aria-hidden="true">${out}</svg>
+      <div class="lk-readout" style="top:${cy - 30}px;width:${bw}px"><b>${Math.round(value)}</b><small>${unit}</small></div>
+      <svg width="14" height="20" viewBox="0 0 14 20" style="position:absolute;left:${bw - 2}px;top:${cy - 10}px" aria-hidden="true"><path d="M0 0 L12 10 L0 20 Z" fill="#4fd0f0"/></svg></div>`;
+  };
+  const ralt = i ? i.ralt : null;
+  const inner = !i ? '<div class="lk-noread" style="flex:1">NO SHIP</div>'
+    : row
+      ? `<div class="lk-instrow">${tape(120, 150, i.speed, 'M/S', 5, 25)}<div class="lk-inst" style="flex:1;height:76px;overflow:hidden">${head(w - 2 * 14 - 2 * 10 - 2 * 120 - 20)}</div>${tape(120, 150, ralt, 'M', 10, 50)}</div>`
+      : `<div class="lk-instcap">◂ HEADING ▸</div><div class="lk-inst" style="height:76px;overflow:hidden">${head(w - 2 * 14 - 24 - 2)}</div>
+        <div class="lk-instcaps"><span>SPEED</span><span>RADAR ALT</span></div>
+        <div class="lk-instpair">${tape((w - 28 - 24 - 12) / 2, h - 28 - 24 - 11 - 76 - 11 - 30, i.speed, 'M/S', 5, 25)}${tape((w - 28 - 24 - 12) / 2, h - 28 - 24 - 11 - 76 - 11 - 30, ralt, 'M', 10, 50)}</div>`;
+  return `<div class="blk lk lk-instruments${i ? '' : ' idle'}" style="width:${w}px;height:${h}px;border-radius:12px">${SCREWS}<div class="lk-instface${row ? ' row' : ''}">${inner}</div></div>`;
+}
+
+/** A section frame: a screwed bezel with its title between two lamp-coloured rules. Drawn under the blocks. */
+export function frameHtml(f: Frame, accent: string): string {
+  const b = frameBox(f);
+  return `<div class="lk-frame" style="left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px;--fa:${esc(accent)}">${SCREWS}<div class="lk-ftitle">${upper(f.title)}</div></div>`;
 }
