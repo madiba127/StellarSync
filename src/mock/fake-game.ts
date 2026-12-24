@@ -37,9 +37,15 @@ export async function startFakeGame(o: FakeGameOptions): Promise<FakeGame> {
         call.emit('error', unauth);
         return;
       }
+      let sentRevision = 0;
       const timer = setInterval(() => {
         const t = (Date.now() - t0) / 1000;
-        call.write(buildFrame(t, ++seq, state));
+        const f = buildFrame(t, ++seq, state);
+        // like the game: contract details go to each client once per revision
+        const contract = f.actor?.state?.tracked_contract;
+        if (contract?.revision === sentRevision) contract.details = null;
+        else if (contract) sentRevision = contract.revision;
+        call.write(f);
       }, intervalMs);
       const end = () => clearInterval(timer);
       call.on('cancelled', end);

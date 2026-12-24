@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { TelemetryClient } from '../src/main/telemetry';
+import { ContractLatch, TelemetryClient } from '../src/main/telemetry';
 import { startFakeGame, type FakeGame } from '../src/mock/fake-game';
 import type { LinkState, TelemetryFrame } from '../src/shared/frame';
 
@@ -41,6 +41,16 @@ describe('TelemetryClient against the fake game', () => {
     expect(f.actor!.state!.locomotion).toMatch(/^ACTOR_LOCOMOTION_STATE_/);
   });
 
+  it('keeps the tracked contract on every frame, though the game sends its details only once', async () => {
+    const c = new TelemetryClient(protoDir);
+    const titles: (string | undefined)[] = [];
+    c.on('frame', (f: TelemetryFrame) => titles.push(f.actor?.state?.tracked_contract?.details?.title));
+    c.start({ host: '127.0.0.1', port: game.port, passphrase: 'secret' });
+    await waitFor(c, 'frame', () => titles.length >= 5);
+    c.stop();
+    expect(new Set(titles)).toEqual(new Set(['Demo cargo run']));
+  });
+
   it('reports a wrong passphrase as unauthenticated', async () => {
     const c = new TelemetryClient(protoDir);
     const p = waitFor<LinkState>(c, 'link', (l) => l.status === 'unauthenticated');
@@ -72,5 +82,25 @@ describe('TelemetryClient against the fake game', () => {
     const list = await c.listActions();
     expect(list.length).toBeGreaterThan(100);
     c.stop();
+  });
+});
+
+describe('ContractLatch', () => {
+  const frame = (revision?: number, title?: string) => ({ actor: { state: {
+    tracked_contract: revision === undefined ? null : { revision, details: title ? { title } : null },
+  } } }) as unknown as TelemetryFrame;
+  const title = (l: ContractLatch, f: TelemetryFrame) => { l.absorb(f); return f.actor?.state?.tracked_contract?.details?.title; };
+
+  it('keeps old details until those of a new revision arrive, and forgets them when nothing is tracked', () => {
+    const l = new ContractLatch();
+    expect(title(l, frame(1, 'Haul'))).toBe('Haul');
+    expect(title(l, frame(1))).toBe('Haul');
+    expect(title(l, frame(2))).toBe('Haul');
+    expect(title(l, frame(2, 'Bounty'))).toBe('Bounty');
+    expect(title(l, frame())).toBeUndefined();
+    expect(title(l, frame(3))).toBeUndefined();
+    title(l, frame(3, 'Haul'));
+    l.absorb({} as TelemetryFrame);
+    expect(title(l, frame(3))).toBeUndefined();
   });
 });

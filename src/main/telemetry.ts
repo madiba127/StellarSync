@@ -39,6 +39,23 @@ export interface ConnectOptions {
 
 export interface TriggerResult { status: string; message: string }
 
+type ActorContract = NonNullable<NonNullable<NonNullable<TelemetryFrame['actor']>['state']>['tracked_contract']>;
+
+/**
+ * The game sends a tracked contract's details once per revision and only the revision after that. This puts the last
+ * details received back on every frame, until nothing is tracked. While a new revision's details are on their way, the old ones stay.
+ */
+export class ContractLatch {
+  private details: ActorContract['details'] = null;
+
+  absorb(f: TelemetryFrame): void {
+    const c = f.actor?.state?.tracked_contract;
+    if (!c?.revision) this.details = null;
+    else if (c.details) this.details = c.details;
+    else c.details = this.details;
+  }
+}
+
 /**
  * Keeps one TelemetryStream open to the game and reconnects when it drops.
  * Events: 'frame' (TelemetryFrame), 'link' (LinkState).
@@ -104,6 +121,7 @@ export class TelemetryClient extends EventEmitter {
     };
     const call = client.TelemetryStream({}, this.metadata());
     this.call = call;
+    const contract = new ContractLatch();
     let gotFrame = false;
     call.on('data', (frame: TelemetryFrame) => {
       if (!gotFrame) {
@@ -117,6 +135,7 @@ export class TelemetryClient extends EventEmitter {
       if (this.link.status !== 'connected' || Math.abs((this.link.rate ?? 0) - rate) >= 1) {
         this.setLink({ status: 'connected', rate });
       }
+      contract.absorb(frame);
       this.emit('frame', frame);
     });
     call.on('error', (err: grpc.ServiceError) => {

@@ -61,7 +61,7 @@ There is nothing to set up between the two. Keys say **Offline** while StellarSy
 
 ## Linux (test version)
 
-Star Citizen runs on Linux through Wine, and StellarSync runs beside it as a normal Linux app. This has been tested with the built-in fake game only, not yet with the real one.
+Star Citizen runs on Linux through Wine, and StellarSync runs beside it as a normal Linux app. A player has tested it with the real game on CachyOS with KDE, using the LUG Helper.
 
 1. Make the `.AppImage` file runnable (`chmod +x StellarSync-*.AppImage`, or tick it in the file's properties) and open it. It is for 64-bit Intel and AMD PCs. If it says it cannot mount, install your system's `fuse3` package.
 2. Turn on telemetry in the game and copy the passphrase, as in [Set up the game](#set-up-the-game).
