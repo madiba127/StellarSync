@@ -1,7 +1,7 @@
 import type { AlertLevel } from '../../shared/alerts';
 import { HOLD_TO_CONFIRM, findView } from '../../shared/blocks';
 import { commandFromAct } from '../../shared/control';
-import { frameOf, gridPx, placeInFrame, type Placed } from '../../shared/layout';
+import { frameOf, frameTheme, gridPx, placeInFrame, type Placed } from '../../shared/layout';
 import { effectivePalette } from '../../shared/lights';
 import { frameHtml } from '../looks';
 import { CONFIRM_HOLD_MS, Live, cellLeft } from '../live';
@@ -26,7 +26,7 @@ function build(): void {
   grid.replaceChildren();
   cells.clear();
   const accent = effectivePalette(live.settings.lights?.palette).warning;
-  grid.insertAdjacentHTML('beforeend', (l.frames ?? []).map((f) => frameHtml(f, accent)).join(''));
+  grid.insertAdjacentHTML('beforeend', (l.frames ?? []).map((f) => frameHtml(f, accent, frameTheme(f, l))).join(''));
   for (const it of l.items) {
     const el = document.createElement('div');
     el.className = 'cell';
@@ -140,7 +140,7 @@ let queued = false;
 function draw(): void {
   queued = false;
   const l = live.layout;
-  const key = JSON.stringify([l.id, l.cols, l.rows, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h, i.opts?.action]), l.frames, live.settings.lights?.palette.warning]);
+  const key = JSON.stringify([l.id, l.cols, l.rows, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h, i.opts?.action]), l.frames, live.settings.lights?.palette.warning, l.theme]);
   if (key !== layoutKey) { layoutKey = key; build(); }
   const ctx = live.ctx();
   for (const it of l.items) {

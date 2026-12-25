@@ -37,7 +37,7 @@ select:focus,.input:focus,input:focus,button:focus-visible{outline:2px solid var
 #canvas .slot{position:absolute;cursor:grab;touch-action:none}
 #canvas .slot.sel{outline:4px solid var(--cyan);outline-offset:4px}
 #canvas .slot.dragging{opacity:.5;cursor:grabbing}
-#canvas .gridcell{position:absolute;border:1px dashed rgba(173,211,235,.12)}
+#canvas .gridcell{position:absolute;border:1px dashed rgba(173,211,235,.16)}
 #canvas .ghost{position:absolute;border:3px dashed var(--cyan);background:rgba(84,173,247,.12);pointer-events:none}
 #canvas .ghost.bad{border-color:var(--bad);background:rgba(249,140,134,.12)}
 .hint{margin:0;color:var(--faint);font-size:13px}

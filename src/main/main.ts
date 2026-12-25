@@ -4,7 +4,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, screen, shell } from 'electr
 import type { DisplayInfo, ShipArt } from '../shared/bridge';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CONTROL_FILE, type ControlCommand, type ControlState } from '../shared/control';
-import { gridFor, starterLayouts } from '../shared/layout';
+import { gridFor, starterLayouts, upgradeLayout } from '../shared/layout';
 import { ContextTracker, pageFor, stepPage } from '../shared/pages';
 import { WalletWatch, mergeEntries, type LogEntry, type LogState } from '../shared/gamelog';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
@@ -42,6 +42,11 @@ function loadSettings(): Settings {
     saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   } catch { /* first run */ }
   const s: Settings = { ...DEFAULT_SETTINGS, layouts: [], activeLayout: '', ...saved };
+  if (s.layouts.map(upgradeLayout).some(Boolean)) {
+    // an older version cannot read the finer grid, so keep what it had
+    try { fs.copyFileSync(settingsFile, path.join(app.getPath('userData'), 'settings-before-0.4.json')); } catch { /* the pages still work */ }
+    fs.writeFileSync(settingsFile, JSON.stringify(s, null, 2));
+  }
   if (!s.layouts.length) {
     const d = hudDisplay(s);
     const g = gridFor(d.width, d.height);

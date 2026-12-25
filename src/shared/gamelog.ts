@@ -235,7 +235,7 @@ export function logModel(log: LogState | undefined, opts: BlockOptions, ui: LogU
   };
 }
 
-/** How many lines fit in a block of w×h cells: tabs and footer take a fixed height. */
+/** How many lines fit in a block of w×h standard blocks (200 px each): tabs and footer take a fixed height. */
 export const LOG_ROW = 34;
 export const logTabRows = (w: number, tabs: number): number => Math.ceil(tabs / logTabCols(w, tabs));
 export const logTabCols = (w: number, tabs: number): number => Math.min(tabs, w >= 4 ? 8 : 4);

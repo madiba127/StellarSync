@@ -10,12 +10,14 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 - **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
 - **Pages**: whole screens you swap between, such as a main page, one for flying and one for on foot. Change page from the designer, from a **Page switch** or **Page button** block on the HUD, or from a Stream Deck. With **Auto switch** on, the page you mark for it opens by itself when you board a ship or get out.
 - **Stream Deck plugin**: show or hide the HUD, go to the next or previous page, jump to one page, and turn auto switch on or off.
-- **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Any block can override the page theme.
+- **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, Cockpit (metal panels with recessed screens, like the aircraft-style buttons), or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Every block, button and section frame follows the page theme, and any of them can have its own.
 - **Every telemetry field** has at least one block: flight instruments, assists, gear, ship health, shields, power, warning lights, master mode, quantum travel, location, weapons, countermeasures, vitals, environment, contract, game performance and network.
 - **Ship hologram shields**: shield faces drawn around a top-down hologram of your ship. Use your own top-down picture for any ship, or tick **Download ship models from the RSI website** in the designer: the first time you fly a ship, the app then gets that ship's model from the RSI website's holo-viewer, draws it from above and keeps it on your PC. That download is off until you turn it on, because the RSI site is not an official interface for tools. Nothing is bundled. Without either, a generic ship shape is drawn.
 - **Touch actions**: tap a block on the HUD to send a game action (gear, lights, doors, power, master mode, flight assists and more). Dangerous ones (eject, self destruct) need a 1.5 second hold.
 - **Button looks**: draw any action button as real cockpit hardware (toggle switch, lit push button, guarded switch, rocker, gear lever with three lamps) or as space controls (holo hex pad, bracket key, orbit ring, chamfered plate, energy capsule, hold ring, slide to engage). Wide keys come as a big key, a big key with a hazard frame, or a lift cover for hold-to-confirm actions; there is also a round hold key and a red slide to eject. There is also a flight assist annunciator panel and a NAV/SCM mode selector (rotary knob or split dial).
-- **Cockpit blocks**: an ON / OFF key that sends the game's separate ON and OFF actions (lights, VTOL, decoupled, limiter, G-safe, gear, power systems and more), a bank of four power switches, and a flight instruments block with heading, speed and radar altitude tapes (2×2 or 3×1).
+- **Small buttons**: action, page and split keys also come as a Strip (2×1 squares), and action and page buttons as a Small key (1×1). A standard block is 2×2 squares.
+- **Button wording**: buttons say what fits their action, such as Open / Close for doors and Lock / Unlock for locks. Pick another pair under **Wording** in the block's settings.
+- **Cockpit blocks**: a split key that sends the game's separate actions for each way (lights on or off, doors open or close, locks, VTOL, decoupled, limiter, G-safe, gear, power systems and more), a bank of four power switches, and a flight instruments block with heading, speed and radar altitude tapes (stacked or in a row).
 - **Section frames**: draw a titled frame over some squares to group blocks, like POWER or GEAR on a cockpit panel. In the designer, click an empty part of the display, then **Draw a frame** and drag across the squares.
 - **Light colours**: pick colours for each lamp state (On, Moving, Caution, Warning, Armed, Off) for the whole HUD, from presets including a night and a colour-blind safe set, and give any block its own colours.
 - **Master caution and warning**: rules for hull, shields, fuel, quantum fuel, the ship's own warning panel, countermeasures, gear up near the ground, health, oxygen, temperature, radiation, food and more. A new alert lights and flashes the cap; tap it to stop the flashing. Each rule can be turned off or given its own limits. An Active alerts block lists what tripped.
@@ -36,7 +38,7 @@ The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
 - **+ Add page** adds a blank page, a copy, or a ready-made Main, Flight or On foot page.
 - Click an empty part of the display, then use **Page › Open this page by itself** to pick *When I board a ship* or *When I am on foot*. Each can have one page.
 - If you change page yourself, your choice stays until you next board or leave a ship.
-- A **Page button** opens one page. Click it in the designer to pick the page, its icon, its name (**Label**) and its size (**View**: 1×1, 2×1, 1×2 or 2×2). It lights up while its page is on the HUD.
+- A **Page button** opens one page. Click it in the designer to pick the page, its icon, its name (**Label**) and its size (**View**, from Small to Large). It lights up while its page is on the HUD.
 
 ## Log
 
@@ -73,7 +75,7 @@ npm run dist       # Windows installer and portable .exe in release/
 npm run pack:streamdeck  # Stream Deck plugin in release/
 ```
 
-Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
+Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. The first time a version with the finer grid opens pages from 0.3 or older, it converts them and keeps the old file as `settings-before-0.4.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
 
 ## Privacy and data
 
@@ -100,7 +102,8 @@ Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. Downloa
 | `src/shared/control.ts`, `src/main/control.ts` | Show, hide and page commands, and the local link for the Stream Deck plugin |
 | `streamdeck/` | The Stream Deck plugin |
 | `src/renderer/render.ts` | Draws a block in a theme |
-| `src/renderer/looks.ts` | Aircraft-style and space-themed buttons, master caution caps, panels |
+| `src/renderer/looks.ts` | Aircraft-style and space-style buttons, master caution caps, panels |
+| `src/renderer/skin.ts` | How those drawings are dressed in each theme |
 | `src/renderer/hud`, `src/renderer/designer` | The two windows |
 | `src/mock/` | A fake game that speaks the real protocol, for demos and tests |
 

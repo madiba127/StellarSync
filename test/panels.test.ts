@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildFrame, initialState, FAKE_ACTIONS } from '../src/mock/scenario';
-import { BLOCKS, SPLIT_PAIRS, findView, type Ctx } from '../src/shared/blocks';
-import { CELL, GAP, PAD, FRAME_EDGE, FRAME_TITLE, frameFits, frameOf, normalise, placeInFrame, type Layout } from '../src/shared/layout';
+import { BLOCKS, BUTTON_LOOKS, SPLIT_PAIRS, actionModel, findView, type Ctx } from '../src/shared/blocks';
+import { CELL, GAP, PAD, FRAME_EDGE, FRAME_TITLE, THEME_NAMES, frameFits, frameOf, normalise, placeInFrame, type Layout } from '../src/shared/layout';
 import { renderBlock } from '../src/renderer/render';
 import { frameHtml } from '../src/renderer/looks';
 import actions from '../src/shared/actions-fallback.json';
@@ -19,7 +19,7 @@ describe('ON / OFF key', () => {
     FAKE_ACTIONS.v_lights_on!(s);
     const m = findView('split_key', 'split')!.view.render(buildFrame(5, 1, s), ctx, { action: 'lights' });
     expect(m.options!.map((o) => [o.label, o.act, o.active])).toEqual([['ON', 'v_lights_on', true], ['OFF', 'v_lights_off', false]]);
-    const html = renderBlock(m, 'tiles', 1, 1, { uid: 'u' });
+    const html = renderBlock(m, 'tiles', 2, 2, { uid: 'u' });
     expect(html).toContain('data-act="v_lights_on"');
     expect(html).toContain('data-act="v_lights_off"');
   });
@@ -31,11 +31,56 @@ describe('ON / OFF key', () => {
   });
 });
 
+describe('button wording', () => {
+  const act = (o: object, view = 'button', f = ship()) => BLOCKS.find((b) => b.id === 'action')!.views.find((v) => v.id === view)!.render(f, ctx, o);
+  it('fits the action by itself', () => {
+    expect(act({ action: 'v_toggle_all_doors', look: 'toggle' }).legend).toEqual(['OPEN', 'CLOSE']);
+    expect(act({ action: 'v_toggle_all_doorlocks', look: 'rocker' }).legend).toEqual(['LOCK', 'UNLOCK']);
+    expect(act({ action: 'v_lights', look: 'toggle' }).legend).toEqual(['ON', 'OFF']);
+  });
+  it('can be picked per button, for the switch words and the state', () => {
+    const s = initialState();
+    const word = (view: string) => act({ action: 'v_lights', words: 'open' }, view, buildFrame(5, 1, s)).value;
+    for (const view of ['button', 'small', 'strip', 'wide']) expect(word(view), view).toBe('CLOSED');
+    s.lights = true;
+    for (const view of ['button', 'small', 'strip', 'wide']) expect(word(view), view).toBe('OPEN');
+    expect(act({ action: 'v_toggle_all_portlocks', words: 'lock' }).value).toBe('LOCK / UNLOCK');
+    const html = renderBlock(act({ action: 'v_lights', words: 'open', look: 'toggle' }), 'tiles', 2, 2, { uid: 'u' });
+    expect(html).toContain('>OPEN<');
+    expect(html).toContain('>CLOSE<');
+    expect(html).not.toContain('>OFF<');
+  });
+  it('works on the split key, with doors sending open and close', () => {
+    const split = (o: object) => findView('split_key', 'strip')!.view.render(ship(), ctx, o).options!.map((x) => [x.label, x.act]);
+    expect(split({ action: 'doors' })).toEqual([['OPEN', 'v_open_all_doors'], ['CLOSE', 'v_close_all_doors']]);
+    expect(split({ action: 'lights', words: 'open' })).toEqual([['OPEN', 'v_lights_on'], ['CLOSE', 'v_lights_off']]);
+  });
+});
+
+describe('themes', () => {
+  it('change every view of every block', () => {
+    const c: Ctx = { ...ctx, pages: { page: 'm', pages: [{ id: 'm', name: 'Main' }], autoPages: true } };
+    for (const b of BLOCKS) for (const v of b.views) {
+      const m = v.render(ship(), c, b.action ? { action: 'v_lights' } : { page: 'm' });
+      const drawn = THEME_NAMES.map(([t]) => renderBlock(m, t, v.w, v.h, { uid: 'u', now: 0 }).replace(/(on|t)-(terminal|tiles|deepspace|cockpit)/g, ''));
+      expect(new Set(drawn).size, `${b.id}/${v.id}`).toBe(THEME_NAMES.length);
+    }
+  });
+  it('change every button look and section frame', () => {
+    for (const l of BUTTON_LOOKS) {
+      const m = actionModel(ship(), { action: 'v_lights', look: l.id });
+      expect(new Set(THEME_NAMES.map(([t]) => renderBlock(m, t, 2, 2, { uid: 'u' }).replace(/(on|t)-(terminal|tiles|deepspace|cockpit)/g, ''))).size, l.id).toBe(THEME_NAMES.length);
+    }
+    const f = { id: 'f', title: 'F', x: 0, y: 0, w: 2, h: 2 };
+    expect(new Set(THEME_NAMES.map(([t]) => frameHtml(f, '#ff0000', t))).size).toBe(THEME_NAMES.length);
+  });
+});
+
 describe('cockpit blocks', () => {
   it('power switches send their toggles and follow the ship', () => {
     const m = findView('power_bank', 'bank')!.view.render(ship(), ctx, {});
     expect(m.cells!.map((c) => c.act)).toEqual(['v_power_toggle', 'v_power_toggle_thrusters', 'v_power_toggle_shields', 'v_power_toggle_weapons']);
-    expect(renderBlock(m, 'tiles', 2, 1, { uid: 'u' }).match(/data-act="v_power/g)?.length).toBe(4);
+    expect(renderBlock(m, 'tiles', 4, 2, { uid: 'u' }).match(/data-act="v_power/g)?.length).toBe(4);
   });
   it('flight instruments read heading, speed and radar altitude', () => {
     const f = ship();
@@ -45,7 +90,7 @@ describe('cockpit blocks', () => {
       expect(m.instr!.speed).toBe(i.speed);
       expect(m.instr!.heading).toBe(i.heading);
       expect(m.instr!.ralt).toBe(i.altitude == null ? null : i.radar_altitude);
-      expect(renderBlock(m, 'tiles', v === 'stack' ? 2 : 3, v === 'stack' ? 2 : 1, { uid: 'u' })).toContain(`${Math.round(i.speed)}`);
+      expect(renderBlock(m, 'tiles', v === 'stack' ? 4 : 6, v === 'stack' ? 4 : 2, { uid: 'u' })).toContain(`${Math.round(i.speed)}`);
     }
     expect(findView('flight_instruments', 'stack')!.view.render({}, ctx, {}).idle).toBe(true);
   });

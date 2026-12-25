@@ -1,14 +1,17 @@
-import type { BlockModel, Tone } from '../shared/blocks';
+import { FULL, SPACE_LOOKS, type BlockModel, type Tone } from '../shared/blocks';
 import { CELL, GAP, type ThemeName } from '../shared/layout';
 import { DEFAULT_LIGHTS, paletteVars, type Palette } from '../shared/lights';
 import { renderLog } from './logpanel';
-import { renderLook } from './looks';
+import { SCREWS, renderLook } from './looks';
+import { skinVars } from './skin';
 
 export interface Theme {
   tile: string; bw: string; border: string; radius: string; clip: string; text: string; muted: string; accent: string;
   warn: string; ok: string; bad: string; track: string; line: string; labelAlign: string; headPad: string; headBg: string;
   headLine: string; labelFont: string; labelSpacing: string; labelColor: string; bodyAlign: string; valWeight: string;
   valFamily: string; chipRadius: string; onBg: string; onFg: string; segments: number;
+  /** room the theme takes from drawings on each side, px */
+  inset?: number;
 }
 
 export const THEMES: Record<ThemeName, Theme> = {
@@ -32,6 +35,13 @@ export const THEMES: Record<ThemeName, Theme> = {
     labelFont: "600 12px/1 'JetBrains Mono',monospace", labelSpacing: '.16em', labelColor: '#54adf7', bodyAlign: 'flex-start', valWeight: '600',
     valFamily: 'Montserrat,sans-serif', chipRadius: '4px', onBg: '#54adf7', onFg: '#000000', segments: 10,
   },
+  // the face of the aircraft-style buttons, with readings on a recessed screen (see .t-cockpit in blocks.css)
+  cockpit: {
+    tile: 'linear-gradient(180deg,#24292e 0%,#1a1e22 55%,#15181b 100%)', bw: '1px', border: '#353c43', radius: '14px', clip: 'none', text: '#eef2f4', muted: '#8fa3b0',
+    accent: '#4fd0f0', warn: '#ff9a1a', ok: '#3ddc84', bad: '#ff5a5a', track: '#1b2730', line: '#1d2f3b', labelAlign: 'center', headPad: '13px 24px 9px',
+    headBg: 'transparent', headLine: '0 solid transparent', labelFont: "700 16px/1 'Bai Jamjuree',sans-serif", labelSpacing: '.1em', labelColor: '#f2f5f7',
+    bodyAlign: 'center', valWeight: '600', valFamily: "'JetBrains Mono',monospace", chipRadius: '5px', onBg: '#10281c', onFg: '#ffffff', segments: 10, inset: 20,
+  },
 };
 
 export const esc = (s: unknown): string =>
@@ -52,13 +62,14 @@ export interface RenderCtx {
 
 const LOOK_KINDS = new Set(['button', 'master', 'panel', 'selector', 'alerts', 'pagekey', 'instruments', 'bank']);
 
-/** HTML for one block of w×h cells. */
-export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh: number, rc: RenderCtx): string {
+/** HTML for one block of cols×rows grid cells. */
+export function renderBlock(b: BlockModel, themeName: ThemeName, cols: number, rows: number, rc: RenderCtx): string {
   const vars = paletteVars(rc.lights ?? DEFAULT_LIGHTS.palette);
-  if (LOOK_KINDS.has(b.kind)) return `<div style="display:contents;${vars}">${renderLook(b, cw, chh, rc.uid)}</div>`;
+  if (LOOK_KINDS.has(b.kind)) return `<div class="on-${themeName}" style="display:contents;${vars};${esc(skinVars(themeName, SPACE_LOOKS.has(b.look ?? '') ? 'space' : 'aircraft'))}">${renderLook(b, cols, rows, rc.uid)}</div>`;
   const T = THEMES[themeName];
-  const w = cw * CELL + (cw - 1) * GAP;
-  const h = chh * CELL + (chh - 1) * GAP;
+  const w = cols * CELL + (cols - 1) * GAP;
+  const h = rows * CELL + (rows - 1) * GAP;
+  const cw = cols / FULL, chh = rows / FULL; // size in standard blocks
   const tone = (t: Tone) => (t === 'warn' ? T.warn : t === 'ok' ? T.ok : t === 'bad' ? T.bad : t === 'muted' ? T.muted : null);
   const fill = tone(b.tone) || T.accent;
   const valColor = tone(b.tone) || T.text;
@@ -66,8 +77,12 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
   const border = themeName === 'tiles' ? (tone(b.tone) && b.kind !== 'digits' ? tone(b.tone)! : groupBorder[b.group ?? ''] || T.border) : T.border;
   const labelColor = themeName === 'tiles' && border !== T.border ? border : T.labelColor;
   const p = Math.max(0, Math.min(100, b.pct ?? 0));
-  const sz = Math.min(w, h);
-  const bigSize = chh > 1 ? (cw > 1 ? 110 : 84) : String(b.value ?? '').length > 5 ? 40 : 52;
+  const sz = Math.min(w, h) - (T.inset ?? 0);
+  const len = String(b.value ?? '').length;
+  const bigSize = chh > 1 ? (cw > 1 ? 110 : 84)
+    // monospaced readings are wider, and the recessed screen is narrower
+    : T.inset && cw <= 1 ? Math.floor(Math.max(24, Math.min(52, (154 - (b.unit ? (b.unit.length + 1) * 9 : 0)) / (0.61 * Math.max(1, len)))))
+    : len > 5 ? 40 : 52;
   const unitSize = chh > 1 ? 26 : 16;
   const midSize = chh > 1 ? 56 : cw > 1 ? 40 : 32;
   const valFont = (px: number) => `font:${T.valWeight} ${px}px/1 ${T.valFamily}`;
@@ -100,7 +115,7 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
       const pt = (a: number, r: number) => [60 + r * Math.cos(a), 60 + r * Math.sin(a)].map((x) => x.toFixed(1)).join(' ');
       const a0 = Math.PI * 0.8, a1 = Math.PI * 2.2, af = Math.max(a0 + (a1 - a0) * (p / 100), a0 + 0.01);
       const arc = (from: number, to: number) => `M${pt(from, 46)} A46 46 0 ${to - from > Math.PI ? 1 : 0} 1 ${pt(to, 46)}`;
-      const aw = Math.min(w - 28, 240);
+      const aw = Math.min(w - 28 - (T.inset ?? 0) * 1.5, 240);
       body = `<svg width="${aw}" height="${aw * 0.7}" viewBox="0 0 120 84" aria-hidden="true">
         <path d="${arc(a0, a1)}" fill="none" stroke="${T.track}" stroke-width="10"/><path d="${arc(a0, af)}" fill="none" stroke="${fill}" stroke-width="10"/>
         <text x="60" y="66" fill="${T.text}" font-family="Montserrat" font-weight="700" font-size="24" text-anchor="middle">${esc(b.value)}</text></svg>${sub(12)}`;
@@ -177,7 +192,7 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
       body = renderLog(b.log!, T, tone, cw);
       break;
     case 'holo': {
-      const size = Math.min(w - 20, h - (cw === 1 ? 46 : 56));
+      const size = Math.min(w - 20, h - (cw === 1 ? 46 : 56)) - (T.inset ?? 0);
       body = holo(b, T, size, rc.uid, b.ship ? rc.shipImage?.(b.ship) : undefined, cw > 1, rc.now ?? Date.now());
       break;
     }
@@ -186,7 +201,7 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cw: number, chh
   const tag = b.tag ? `<span style="margin-left:auto;font:600 11px/1 'JetBrains Mono',monospace;letter-spacing:.1em;color:${tone(b.tagTone) || T.muted}">${esc(b.tag)}</span>` : '';
   const center = b.kind === 'holo' || b.kind === 'faces' || b.kind === 'ring' || b.kind === 'compass' || b.kind === 'toggle' || b.kind === 'arc';
   return `<div class="blk t-${themeName}${b.idle ? ' idle' : ''}" style="${vars};width:${w}px;height:${h}px;background:${T.tile};border:${T.bw} solid ${border};border-radius:${T.radius};clip-path:${T.clip};color:${T.text}">
-    <div class="head" style="justify-content:${T.labelAlign};padding:${T.headPad};background:${T.headBg};border-bottom:${T.headLine};font:${T.labelFont};letter-spacing:${T.labelSpacing};color:${labelColor}">
+    ${themeName === 'cockpit' ? SCREWS : ''}<div class="head" style="justify-content:${T.labelAlign};padding:${T.headPad};background:${T.headBg};border-bottom:${T.headLine};font:${T.labelFont};letter-spacing:${T.labelSpacing};color:${labelColor}">
       ${icon(b.icon, '18px')}<span class="lbl">${esc(b.label)}</span>${tag}</div>
     <div class="body" style="align-items:${center ? 'center' : T.bodyAlign}">${body}</div></div>`;
 }

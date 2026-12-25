@@ -10,7 +10,7 @@ const model = (view: string, opts: object, c = ctx()) => findView('page_button',
 describe('page button', () => {
   it('comes in whole-square sizes', () => {
     const def = BLOCKS.find((b) => b.id === 'page_button')!;
-    expect(def.views.map((v) => `${v.w}x${v.h}`)).toEqual(['1x1', '2x1', '1x2', '2x2']);
+    expect(def.views.map((v) => `${v.w}x${v.h}`)).toEqual(['1x1', '2x1', '2x2', '4x2', '2x4', '4x4']);
   });
   it('opens its page and lights while that page is on screen', () => {
     const m = model('square', { page: 'fl' });
