@@ -46,7 +46,7 @@ The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
 The **Log** block (under *Game and network*) lists what happened since the game started. Tap a tab to open it and the arrows to go back through older lines. Pick which tabs a block shows in its settings, so you can also have one block for blueprints and another for aUEC.
 
 1. In the designer, click an empty part of the display or a Log block and tick **Watch the game log**. It is off until you turn it on.
-2. Check **Game folder**. It starts as `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. Use **Browse…** if your game is somewhere else.
+2. Check **Game folder**. It starts as `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. Use **Browse…** if your game is somewhere else. For Linux, see [Linux](#linux-test-version).
 
 Missions, blueprints, items, objectives and fines come from `Game.log`, which the app only reads. They are recognised in the English version of the game.
 
@@ -62,6 +62,18 @@ Needs the Stream Deck app 7.1 or newer on Windows, on the same PC as StellarSync
 
 There is nothing to set up between the two. Keys say **Offline** while StellarSync is closed and come back by themselves.
 
+## Linux (test version)
+
+Star Citizen runs on Linux through Wine, and StellarSync runs beside it as a normal Linux app. A player has tested it with the real game on CachyOS with KDE, using the LUG Helper.
+
+1. Make the `.AppImage` file runnable (`chmod +x StellarSync-*.AppImage`, or tick it in the file's properties) and open it. It is for 64-bit Intel and AMD PCs. If it says it cannot mount, install your system's `fuse3` package.
+2. Turn on telemetry in the game and copy the passphrase, as in [Set up the game](#set-up-the-game).
+3. For the Log block, check **Game folder**. It starts with the folder the [LUG Helper](https://github.com/starcitizen-lug/lug-helper) has saved, or its usual `~/Games/star-citizen`. You can also pick your Wine prefix (the folder that holds `drive_c`).
+
+To look around without the game, start it from a terminal with `--fake-game`. On Wayland desktops the app runs through XWayland, because Wayland itself does not let an app choose which monitor its window opens on. The Stream Deck plugin is for Windows only.
+
+If your system does not let apps make their own sandbox (Ubuntu 24.04 does this by default), the app starts without Chromium's sandbox.
+
 ## Run it
 
 Needs [Node.js](https://nodejs.org) 22 or newer.
@@ -73,10 +85,11 @@ npm run demo       # build and run against a built-in fake game (no Star Citizen
 npm run fake-game  # run only the fake game on port 2942, passphrase "demo"
 npm test           # unit and integration tests
 npm run dist       # Windows installer and portable .exe in release/
+npm run dist:linux # Linux AppImage in release/
 npm run pack:streamdeck  # Stream Deck plugin in release/
 ```
 
-Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. The first time a version with the finer grid opens pages from 0.3 or older, it converts them and keeps the old file as `settings-before-0.4.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
+On Linux, `%APPDATA%/StellarSync` in this file means `~/.config/StellarSync`. Settings and layouts are saved in `%APPDATA%/StellarSync/settings.json`. The first time a version with the finer grid opens pages from 0.3 or older, it converts them and keeps the old file as `settings-before-0.4.json`. Downloaded ship pictures are cached in `%APPDATA%/StellarSync/cache/ships/`.
 
 ## Privacy and data
 

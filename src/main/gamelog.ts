@@ -1,19 +1,34 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { GameLogParser, type LogEntry } from '../shared/gamelog';
+import { DEFAULT_SETTINGS } from '../shared/settings';
 
 const CHUNK = 1 << 20;
 const HEAD = 200;
 
-/** Game.log for a folder the player gave: the LIVE folder, the folder above it, or the file itself. */
+/** Where the game sits inside a Wine prefix, the folder that stands in for a Windows PC on Linux. */
+const IN_PREFIX = 'drive_c/Program Files/Roberts Space Industries/StarCitizen';
+
+/** The game folder to start with. On Linux: where the LUG Helper says the game is, else where it installs by default. */
+export function defaultGameFolder(platform = process.platform, home = os.homedir(), config = process.env.XDG_CONFIG_HOME || path.join(home, '.config')): string {
+  if (platform !== 'linux') return DEFAULT_SETTINGS.gameFolder;
+  try {
+    const game = fs.readFileSync(path.join(config, 'starcitizen-lug', 'gamedir.conf'), 'utf8').trim();
+    if (path.isAbsolute(game)) return path.join(game, 'LIVE');
+  } catch { /* the helper is not used here */ }
+  return path.join(home, 'Games/star-citizen', IN_PREFIX, 'LIVE');
+}
+
+/** Game.log for a folder the player gave: the LIVE folder, the folder above it, a Wine prefix, or the file itself. */
 export function findGameLog(picked: string): string | null {
-  const p = picked.trim().replace(/^"+|"+$/g, '');
+  const p = picked.trim().replace(/^"+|"+$/g, '').replace(/^~(?=\/)/, os.homedir());
   if (!p) return null;
   const isFile = (f: string) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
   if (/\.log$/i.test(p) && isFile(p)) return p;
-  return [path.join(p, 'Game.log'), path.join(p, 'LIVE', 'Game.log')].find(isFile) ?? null;
+  return [path.join(p, 'Game.log'), path.join(p, 'LIVE', 'Game.log'), path.join(p, IN_PREFIX, 'LIVE', 'Game.log')].find(isFile) ?? null;
 }
 
 /**
