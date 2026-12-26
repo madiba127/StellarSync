@@ -10,7 +10,7 @@ import { WalletWatch, mergeEntries, type LogEntry, type LogState } from '../shar
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import fallbackActions from '../shared/actions-fallback.json';
 import { startControlServer, type ControlServer } from './control';
-import { GameLogWatcher, findGameLog } from './gamelog';
+import { GameLogWatcher, defaultGameFolder, findGameLog } from './gamelog';
 import { TelemetryClient } from './telemetry';
 import { WalletFile } from './wallet';
 import { createShipArtStore } from './ships';
@@ -41,7 +41,7 @@ function loadSettings(): Settings {
   try {
     saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   } catch { /* first run */ }
-  const s: Settings = { ...DEFAULT_SETTINGS, layouts: [], activeLayout: '', ...saved };
+  const s: Settings = { ...DEFAULT_SETTINGS, gameFolder: defaultGameFolder(), layouts: [], activeLayout: '', ...saved };
   if (s.layouts.map(upgradeLayout).some(Boolean)) {
     // an older version cannot read the finer grid, so keep what it had
     try { fs.copyFileSync(settingsFile, path.join(app.getPath('userData'), 'settings-before-0.4.json')); } catch { /* the pages still work */ }

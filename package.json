@@ -1,7 +1,7 @@
 {
   "name": "stellarsync",
   "productName": "StellarSync",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "madiba127",
   "description": "Unofficial building-block HUD for Star Citizen's Game Telemetry API, made for side screens like the Corsair Xeneon Edge.",
   "private": true,
@@ -17,6 +17,7 @@
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p streamdeck/tsconfig.json",
     "test": "vitest run",
     "dist": "npm run build && electron-builder --win portable nsis",
+    "dist:linux": "npm run build && electron-builder --linux AppImage",
     "dist:dir": "npm run build && electron-builder --win --dir",
     "build:streamdeck": "node streamdeck/build.mjs",
     "pack:streamdeck": "npm run build:streamdeck && streamdeck pack streamdeck/io.github.madiba127.stellarsync.sdPlugin --output release --force"
@@ -55,6 +56,18 @@
       "NOTICE.md",
       "!**/*.map"
     ],
+    "afterPack": "build/after-pack.cjs",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "executableName": "stellarsync",
+      "category": "Game",
+      "artifactName": "${productName}-${version}-linux-${arch}.${ext}"
+    },
     "win": {
       "target": [
         "nsis",

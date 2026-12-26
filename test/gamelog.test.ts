@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { GameLogWatcher, findGameLog } from '../src/main/gamelog';
+import { GameLogWatcher, defaultGameFolder, findGameLog } from '../src/main/gamelog';
 import { WalletFile } from '../src/main/wallet';
 import { BLOCKS } from '../src/shared/blocks';
 import { GameLogParser, LOG_TABS, WalletWatch, logModel, logTap, mergeEntries, type LogEntry, type LogState } from '../src/shared/gamelog';
@@ -123,6 +123,21 @@ describe('watching the file', () => {
     fs.writeFileSync(file, '');
     for (const p of [live, root, file, `"${live}"`, ` ${live} `]) expect(findGameLog(p), p).toBe(file);
     expect(findGameLog('')).toBeNull();
+  });
+  it('finds Game.log from a Wine prefix', () => {
+    const prefix = tmp(), live = path.join(prefix, 'drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE');
+    fs.mkdirSync(live, { recursive: true });
+    fs.writeFileSync(path.join(live, 'Game.log'), '');
+    expect(findGameLog(prefix)).toBe(path.join(live, 'Game.log'));
+  });
+  it('starts with the Windows folder, or on Linux the LUG Helper folder and else its default', () => {
+    const home = tmp(), conf = path.join(home, '.config/starcitizen-lug');
+    expect(defaultGameFolder('win32', home)).toBe('C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE');
+    const usual = path.join(home, 'Games/star-citizen/drive_c/Program Files/Roberts Space Industries/StarCitizen/LIVE');
+    expect(defaultGameFolder('linux', home, path.join(home, '.config'))).toBe(usual);
+    fs.mkdirSync(conf, { recursive: true });
+    fs.writeFileSync(path.join(conf, 'gamedir.conf'), '/mnt/games/sc/StarCitizen\n');
+    expect(defaultGameFolder('linux', home, path.join(home, '.config'))).toBe('/mnt/games/sc/StarCitizen/LIVE');
   });
   it('reads what is already there, then follows new lines, even when a line arrives in two halves', async () => {
     const d = tmp(), f = path.join(d, 'Game.log');
