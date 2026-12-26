@@ -8,6 +8,7 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 
 - **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and set up as many pages as you like.
 - **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
+- **The game keeps focus** on Windows when you touch the HUD, so you do not have to click back into it. Because of this the HUD has no taskbar button: use **Show HUD / Hide HUD** in the designer or a Stream Deck key.
 - **Pages**: whole screens you swap between, such as a main page, one for flying and one for on foot. Change page from the designer, from a **Page switch** or **Page button** block on the HUD, or from a Stream Deck. With **Auto switch** on, the page you mark for it opens by itself when you board a ship or get out.
 - **Stream Deck plugin**: show or hide the HUD, go to the next or previous page, jump to one page, and turn auto switch on or off.
 - **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, Cockpit (metal panels with recessed screens, like the aircraft-style buttons), or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Every block, button and section frame follows the page theme, and any of them can have its own.
