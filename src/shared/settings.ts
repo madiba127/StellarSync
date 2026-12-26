@@ -1,17 +1,22 @@
 import type { AlertSettings } from './alerts';
 import type { Layout } from './layout';
 import { DEFAULT_LIGHTS, type LightSettings } from './lights';
+import type { Setup, SetupInfo } from './setups';
 
 export interface Settings {
   host: string;
   port: number;
   passphrase: string;
-  /** Electron display id the HUD opens on; null = the first display that is not the primary one, else primary */
+  /** Electron display id picked for the open setup; null = a display of the setup's size, see displayFor */
   hudDisplayId: number | null;
   /** show the HUD in a normal window instead of full screen on its display */
   hudWindowed: boolean;
   /** allow touch actions to send TriggerGameAction (the game also needs Telemetry Actions turned on) */
   actionsEnabled: boolean;
+  /** the open setup; layouts, activeLayout and hudDisplayId are its pages, page and display */
+  setup: SetupInfo;
+  /** the other setups. The main process owns these: they change through setup commands, not saves */
+  otherSetups: Setup[];
   layouts: Layout[];
   /** the page on the HUD. The main process owns this and autoPages: they change through control commands, not saves */
   activeLayout: string;
@@ -33,7 +38,7 @@ export interface Settings {
   gameFolder: string;
 }
 
-export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout'> = {
+export const DEFAULT_SETTINGS: Omit<Settings, 'layouts' | 'activeLayout' | 'setup' | 'otherSetups'> = {
   host: '127.0.0.1',
   port: 2942,
   passphrase: '',

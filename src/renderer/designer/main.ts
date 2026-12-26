@@ -4,8 +4,9 @@ import { LOG_TABS, shownTabs } from '../../shared/gamelog';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
 import type { PageContext } from '../../shared/pages';
-import { CELL, GAP, GRID_VERSION, PAD, THEME_NAMES, fits, frameFits, frameOf, frameTheme, gridFor, placeInFrame, type Frame, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
+import { CELL, GAP, GRID_VERSION, PAD, THEME_NAMES, fits, frameFits, frameOf, frameTheme, gridFor, placeInFrame, type Frame, gridPx, newUid, place, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
 import type { Settings } from '../../shared/settings';
+import { KNOWN_SCREENS, MAX_SCREEN, MIN_SCREEN, displayFor, fitPages, sameSize, type ScreenSize, type SetupCommand, type SetupStart } from '../../shared/setups';
 import { Live, cellLeft } from '../live';
 import { frameHtml } from '../looks';
 
@@ -79,9 +80,25 @@ function mutateLayout(fn: (l: Layout) => void): void {
   });
 }
 
-function hudDisplayInfo(): DisplayInfo | undefined {
-  const s = live.settings;
-  return displays.find((d) => d.id === s.hudDisplayId) ?? displays.find((d) => !d.primary) ?? displays[0];
+/** The connected display the HUD goes on; undefined while this setup's screen is not connected. */
+const hudDisplayInfo = (): DisplayInfo | undefined => displayFor(displays, live.settings.hudDisplayId, live.settings.setup.screen);
+
+const sizeText = (s: { width: number; height: number }) => `${s.width} × ${s.height}`;
+const setupGrid = () => gridFor(live.settings.setup.screen.width, live.settings.setup.screen.height);
+
+/** Setups live in the main process: send it our edits, let it do the change, then show the setup it opened. */
+async function runSetup(c: SetupCommand): Promise<void> {
+  if (live.holdRemote) await flush();
+  const note = await window.hud.setup(c);
+  clearTimeout(saveTimer);
+  live.holdRemote = false;
+  live.settings = await window.hud.getSettings();
+  live.control = await window.hud.getControl();
+  live.editing = live.control.page;
+  selected = null; selectedFrame = null; drawingFrame = false;
+  live.resetArt();
+  renderAll();
+  if (note) toast(note);
 }
 
 // ---------- top bar ----------
@@ -102,12 +119,21 @@ function renderBar(): void {
   const s = live.settings;
   const sel = $('display') as HTMLSelectElement;
   const cur = hudDisplayInfo();
-  sel.replaceChildren(...displays.map((d, i) => h('option', {
-    value: d.id, selected: d.id === cur?.id,
-    text: `Display ${i + 1}${d.primary ? ' · main' : ''} · ${d.width} × ${d.height}${d.label ? ` · ${d.label}` : ''}`,
-  })));
+  const { screen } = s.setup;
+  sel.replaceChildren(
+    ...(cur && displays.some((d) => sameSize(d, screen)) ? [] : [h('option', { value: '', selected: !cur, text: `Not connected · ${screen.name} · ${sizeText(screen)}` })]),
+    ...displays.map((d, i) => h('option', {
+      value: d.id, selected: d.id === cur?.id,
+      text: `Display ${i + 1}${d.primary ? ' · main' : ''} · ${sizeText(d)}${d.label ? ` · ${d.label}` : ''}`,
+    })));
+  const all = [s.setup, ...s.otherSetups].sort((a, b) => a.name.localeCompare(b.name));
+  ($('setup') as HTMLSelectElement).replaceChildren(
+    ...all.map((x) => h('option', { value: x.id, selected: x.id === s.setup.id, text: `${x.name} · ${sizeText(x.screen)}` })),
+    h('option', { value: '+new', text: '+ New setup…' }),
+    h('option', { value: '+import', text: 'Import a setup…' }));
   ($('windowed') as HTMLInputElement).checked = s.hudWindowed;
-  $('toggleHud').textContent = live.control.hudVisible ? 'Hide HUD' : 'Show HUD';
+  $('toggleHud').textContent = live.control.hudVisible ? (cur || s.hudWindowed ? 'Hide HUD' : 'Hide preview') : cur || s.hudWindowed ? 'Show HUD' : 'Preview HUD';
+  $('toggleHud').title = cur ? '' : 'This setup\u2019s screen is not connected, so the HUD opens in a window';
 
   const themes: [ThemeChoice, string][] = [...THEME_NAMES, ['mixed', 'Mixed']];
   $('themes').replaceChildren(...themes.map(([id, label]) => h('button', {
@@ -138,8 +164,7 @@ function addPagePicker(): HTMLElement {
 }
 
 function addPage(kind: 'blank' | 'copy' | StarterId): void {
-  const d = hudDisplayInfo();
-  const g = d ? gridFor(d.width, d.height) : { cols: 24, rows: 6 };
+  const g = setupGrid();
   const id = newUid();
   const cur = layout();
   const page: Layout = kind === 'blank' ? { id, grid: GRID_VERSION, name: `Page ${live.settings.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: cur.theme, items: [] }
@@ -165,16 +190,18 @@ function renamePage(id: string): void {
 }
 
 $('display').addEventListener('change', (e) => {
-  const id = Number((e.target as HTMLSelectElement).value);
-  const d = displays.find((x) => x.id === id);
-  if (!d) return;
-  const g = gridFor(d.width, d.height);
-  let dropped = 0;
-  commit((s) => {
-    s.hudDisplayId = id;
-    for (const l of s.layouts) dropped += reflow(l, g.cols, g.rows).length;
-  });
-  if (dropped) toast(`${dropped} block${dropped > 1 ? 's' : ''} did not fit on this display and were removed.`);
+  const { value } = e.target as HTMLSelectElement;
+  const d = displays.find((x) => x.id === Number(value));
+  commit((s) => { s.hudDisplayId = value && d ? d.id : null; });
+  const { screen } = live.settings.setup;
+  if (value && d && !sameSize(d, screen)) toast(`These pages are made for ${sizeText(screen)}, so they are scaled to fit. To refit them to this display, use Change screen under Setup.`);
+});
+$('setup').addEventListener('change', (e) => {
+  const { value } = e.target as HTMLSelectElement;
+  renderBar(); // back to the open setup until something is done
+  if (value === '+new') newSetupDialog();
+  else if (value === '+import') void importDialog();
+  else void runSetup({ type: 'switch', id: value });
 });
 $('windowed').addEventListener('change', (e) => commit((s) => { s.hudWindowed = (e.target as HTMLInputElement).checked; }));
 $('toggleHud').addEventListener('click', () => void window.hud.control({ type: 'hud', show: !live.control.hudVisible }));
@@ -184,6 +211,123 @@ function toast(text: string): void {
   const t = h('div', { class: 'toast', role: 'status', text });
   document.body.append(t);
   setTimeout(() => t.remove(), 5000);
+}
+
+// ---------- setups ----------
+
+/** A small form over the designer. ok returns a message to keep it open. */
+function openDialog(title: string, okText: string, body: (Node | null)[], ok: () => string | void): void {
+  const problem = h('div', { class: 'note warn', role: 'alert', hidden: true });
+  const form = h('form', { method: 'dialog' }, h('h2', { text: title }), ...body, problem,
+    h('div', { class: 'row end' }, h('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: () => d.close() }), h('button', { type: 'submit', class: 'btn primary', text: okText })));
+  const d = h('dialog', { class: 'dlg', 'aria-label': title }, form);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const p = ok();
+    if (p) { problem.textContent = p; problem.hidden = false; } else d.close();
+  });
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
+/** Pick a screen, connected or not. value() returns a message when the custom size makes no sense. */
+function screenPicker(start?: ScreenSize): { nodes: Node[]; value: () => { screen: ScreenSize; displayId: number | null } | string } {
+  const known = [...KNOWN_SCREENS];
+  if (start && !known.some((k) => sameSize(k, start))) known.unshift(start);
+  const offline = known.filter((k) => !displays.some((d) => !d.primary && sameSize(d, k)));
+  const sel = h('select', { 'aria-label': 'Screen' },
+    h('optgroup', { label: 'Not connected' }, ...offline.map((k) => h('option', { value: `k${known.indexOf(k)}`, text: `${k.name} · ${sizeText(k)}` }))),
+    h('optgroup', { label: 'Connected now' }, ...displays.map((d, i) => h('option', { value: `d${d.id}`, text: `Display ${i + 1}${d.primary ? ' · main' : ''} · ${sizeText(d)}${d.label ? ` · ${d.label}` : ''}` }))),
+    h('option', { value: 'custom', text: 'Another size…' }));
+  const num = (label: string, value: number) => h('input', { type: 'number', min: MIN_SCREEN, max: MAX_SCREEN, value, 'aria-label': label });
+  const w = num('Width in pixels', start?.width ?? 1920), hh = num('Height in pixels', start?.height ?? 480);
+  const size = h('div', { class: 'row', hidden: true }, h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Width' }), w), h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Height' }), hh));
+  sel.addEventListener('change', () => { size.hidden = sel.value !== 'custom'; });
+  return {
+    nodes: [h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Screen' }), sel), size],
+    value: () => {
+      if (sel.value.startsWith('k')) return { screen: { ...known[Number(sel.value.slice(1))] }, displayId: null };
+      const d = displays.find((x) => `d${x.id}` === sel.value);
+      if (d) return { screen: { name: d.label, width: d.width, height: d.height }, displayId: d.id };
+      const width = Number(w.value), height = Number(hh.value);
+      if (![width, height].every((n) => Number.isInteger(n) && n >= MIN_SCREEN && n <= MAX_SCREEN)) return `Use whole pixels from ${MIN_SCREEN} to ${MAX_SCREEN} for the width and height.`;
+      return { screen: { name: 'Other screen', width, height }, displayId: null };
+    },
+  };
+}
+
+function newSetupDialog(): void {
+  const picker = screenPicker();
+  const name = h('input', { type: 'text', maxlength: 40, placeholder: 'Named after the screen if left empty', 'aria-label': 'Setup name' });
+  const start = h('select', { 'aria-label': 'Start with' },
+    h('option', { value: 'ready', text: 'Ready-made pages: Main, Flight and On foot' }), h('option', { value: 'copy', text: `Copy of ${live.settings.setup.name}` }), h('option', { value: 'blank', text: 'One blank page' }));
+  openDialog('New setup', 'Create setup', [
+    ...picker.nodes,
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Name' }), name),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Start with' }), start),
+    h('div', { class: 'note', text: 'The screen does not have to be connected. Once it is, the HUD opens on it. Your other setups stay as they are.' }),
+  ], () => {
+    const v = picker.value();
+    if (typeof v === 'string') return v;
+    void runSetup({ type: 'create', name: name.value, screen: v.screen, hudDisplayId: v.displayId, start: start.value as SetupStart });
+  });
+}
+
+function changeScreenDialog(): void {
+  const picker = screenPicker(live.settings.setup.screen);
+  openDialog('Change screen', 'Refit pages', [
+    ...picker.nodes,
+    h('div', { class: 'note warn', text: 'Every page in this setup is fitted to the new size. Blocks that find no room are removed. To keep this version too, make a new setup from a copy instead.' }),
+  ], () => {
+    const v = picker.value();
+    if (typeof v === 'string') return v;
+    let dropped = 0;
+    commit((s) => { s.setup.screen = v.screen; s.hudDisplayId = v.displayId; dropped = fitPages(s.layouts, v.screen); });
+    if (dropped) toast(`${dropped} block${dropped > 1 ? 's' : ''} did not fit on this screen and ${dropped > 1 ? 'were' : 'was'} removed.`);
+  });
+}
+
+async function exportOpenSetup(): Promise<void> {
+  if (live.holdRemote) await flush();
+  const r = await window.hud.exportSetup();
+  if (r) toast('saved' in r ? `Setup saved to ${r.saved}` : r.error);
+}
+
+async function importDialog(): Promise<void> {
+  const r = await window.hud.readSetup();
+  if (!r) return;
+  if ('error' in r) return toast(r.error);
+  const { file, skipped } = r;
+  const differs = (file.lights && JSON.stringify(file.lights.palette) !== JSON.stringify(live.settings.lights.palette)) || (file.alerts && JSON.stringify(file.alerts) !== JSON.stringify(live.settings.alerts));
+  const take = h('input', { type: 'checkbox' });
+  openDialog('Import setup', 'Import', [
+    h('div', { class: 'note' }, h('b', { text: file.name }), h('br'), `${file.screen.name} · ${sizeText(file.screen)}`, h('br'), `Pages: ${file.layouts.map((l) => l.name).join(', ')}`),
+    skipped ? h('div', { class: 'note warn', text: `${skipped} block${skipped > 1 ? 's' : ''} in this file cannot be used in this version and will be left out.` }) : null,
+    h('div', { class: 'note', text: 'It is added beside your own setups, which stay as they are.' }),
+    differs ? h('label', { class: 'check wrap' }, take, 'Also use its light colours and alert limits, for all my setups') : null,
+  ], () => { void runSetup({ type: 'import', file, takeColours: take.checked }); });
+}
+
+function deleteSetupDialog(): void {
+  const { name } = live.settings.setup, n = live.settings.layouts.length;
+  openDialog('Delete setup', 'Delete setup', [h('div', { class: 'note warn', text: `${name} and its ${n} page${n > 1 ? 's' : ''} will be deleted. This cannot be undone. Export it first if you may want it back.` })],
+    () => { void runSetup({ type: 'delete' }); });
+}
+
+function setupSettings(): Node[] {
+  const { setup, otherSetups, hudWindowed } = live.settings;
+  const name = h('input', { type: 'text', value: setup.name, maxlength: 40, 'aria-label': 'Setup name' });
+  name.addEventListener('change', () => commit((s) => { s.setup.name = name.value.trim() || s.setup.name; }));
+  const btn = (text: string, onclick: () => void, cls = '') => h('button', { class: `btn small ${cls}`, text, onclick });
+  return [
+    h('span', { class: 'eyebrow accent', text: 'Setup' }),
+    h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Name' }), name),
+    hudDisplayInfo() || hudWindowed ? null : h('div', { class: 'note', text: `${setup.screen.name} (${sizeText(setup.screen)}) is not connected. You can still build its pages here. The HUD opens on it when it is connected, or use Preview HUD to see it in a window.` }),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' },
+      btn('Export…', () => void exportOpenSetup()), btn('Import…', () => void importDialog()), btn('New setup…', newSetupDialog), btn('Change screen…', changeScreenDialog),
+      otherSetups.length ? btn('Delete setup', deleteSetupDialog, 'danger') : null),
+  ].filter(Boolean) as Node[];
 }
 
 // ---------- library ----------
@@ -307,8 +451,7 @@ function layoutCanvas(): void {
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
   canvas.style.transform = `translate(${Math.max(8, (r.width - width * scale) / 2)}px, 8px) scale(${scale})`;
-  const d = hudDisplayInfo();
-  $('canvasTitle').textContent = `${l.name} · ${d ? `${d.width} × ${d.height}` : ''} · ${l.cols} × ${l.rows} grid · drawn at ${Math.round(scale * 100)}%`;
+  $('canvasTitle').textContent = `${l.name} · ${sizeText(live.settings.setup.screen)} · ${l.cols} × ${l.rows} grid · drawn at ${Math.round(scale * 100)}%`;
   $('canvasNote').textContent = `${l.items.length} blocks`;
 }
 
@@ -801,7 +944,8 @@ function generalPanel(): Node[] {
   acts.addEventListener('change', () => commit((x) => { x.actionsEnabled = acts.checked; }));
 
   const nodes: Node[] = [
-    h('span', { class: 'eyebrow accent', text: 'Page' }),
+    ...setupSettings(),
+    h('span', { class: 'eyebrow accent', style: 'margin-top:8px', text: 'Page' }),
     h('div', { class: 'row', style: 'flex-wrap:wrap' },
       h('button', { class: 'btn small', text: 'Rename page', onclick: () => renamePage(layout().id) }),
       h('button', { class: 'btn small', text: 'Clear page', onclick: () => mutateLayout((l) => { l.items = []; }) }),

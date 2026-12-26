@@ -10,7 +10,7 @@ body{background:var(--void950);color:var(--ice);font:500 15px/1.4 'Bai Jamjuree'
 .brand{font:600 15px/1 Montserrat;color:#fff}
 .link{margin-left:auto;font:600 13px/1.2 'JetBrains Mono',monospace;text-align:right}
 .bar{display:flex;align-items:flex-end;gap:18px;padding:12px 20px;border-bottom:1px solid var(--line);flex:none;flex-wrap:wrap}
-.field{display:flex;flex-direction:column;gap:6px}.grow{flex:1;min-width:0}
+.field{display:flex;flex-direction:column;gap:6px}.grow{flex:1;min-width:min(520px,100%)}
 .check{display:flex;align-items:center;gap:8px;height:40px;color:var(--ice);cursor:pointer}
 select,.input,input[type=text],input[type=password],input[type=number]{height:40px;padding:0 12px;background:var(--void900);color:#fff;border:1px solid var(--line2);border-radius:4px;font:500 15px/1 'Bai Jamjuree',sans-serif;min-width:0}
 select:focus,.input:focus,input:focus,button:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
@@ -75,3 +75,18 @@ select:focus,.input:focus,input:focus,button:focus-visible{outline:2px solid var
 #canvas .frametab{position:absolute;height:34px;background:transparent;border:0;padding:0;cursor:pointer;z-index:2}
 #canvas .frametab:hover{background:rgba(173,211,235,.06);border-radius:16px 16px 0 0}
 #canvas .lk-frame.fsel{outline:3px solid var(--accent,#4fd0f0);outline-offset:2px}
+
+/* setups */
+#setup{max-width:260px}#display{max-width:360px}
+[hidden]{display:none!important}
+.dlg{width:480px;max-width:calc(100vw - 40px);padding:24px;background:var(--void900);color:var(--ice);border:1px solid var(--line2);border-radius:8px;box-shadow:0 24px 64px rgba(0,0,0,.6)}
+.dlg::backdrop{background:rgba(5,14,21,.7)}
+.dlg form{display:flex;flex-direction:column;gap:16px}
+.dlg h2{margin:0;font:600 22px/1.1 Montserrat;color:#fff}
+.dlg .group{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
+.dlg select,.dlg input:not([type=checkbox]){width:100%;background-color:var(--void800)}
+.dlg .note{padding:12px;border:1px solid var(--line);border-radius:6px;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.dlg .note.warn{border-color:rgba(237,170,69,.5);color:var(--warn)}
+.dlg .note b{color:#fff}
+.dlg .end{justify-content:flex-end}
+.check.wrap{height:auto}

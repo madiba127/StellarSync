@@ -4,10 +4,11 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, screen, shell } from 'electr
 import type { DisplayInfo, ShipArt } from '../shared/bridge';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CONTROL_FILE, type ControlCommand, type ControlState } from '../shared/control';
-import { gridFor, starterLayouts, upgradeLayout } from '../shared/layout';
+import { upgradeLayout } from '../shared/layout';
 import { ContextTracker, pageFor, stepPage } from '../shared/pages';
 import { WalletWatch, mergeEntries, type LogEntry, type LogState } from '../shared/gamelog';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+import { addSetup, deleteSetup, displayFor, ensureSetup, exportSetup, importSetup, newSetup, readSetup, switchSetup, type SetupCommand } from '../shared/setups';
 import fallbackActions from '../shared/actions-fallback.json';
 import { startControlServer, type ControlServer } from './control';
 import { GameLogWatcher, defaultGameFolder, findGameLog } from './gamelog';
@@ -41,17 +42,13 @@ function loadSettings(): Settings {
   try {
     saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
   } catch { /* first run */ }
-  const s: Settings = { ...DEFAULT_SETTINGS, gameFolder: defaultGameFolder(), layouts: [], activeLayout: '', ...saved };
+  const s: Settings = { ...DEFAULT_SETTINGS, gameFolder: defaultGameFolder(), layouts: [], activeLayout: '', ...saved } as Settings;
   if (s.layouts.map(upgradeLayout).some(Boolean)) {
     // an older version cannot read the finer grid, so keep what it had
     try { fs.copyFileSync(settingsFile, path.join(app.getPath('userData'), 'settings-before-0.4.json')); } catch { /* the pages still work */ }
     fs.writeFileSync(settingsFile, JSON.stringify(s, null, 2));
   }
-  if (!s.layouts.length) {
-    const d = hudDisplay(s);
-    const g = gridFor(d.width, d.height);
-    s.layouts = starterLayouts(g.cols, g.rows);
-  }
+  ensureSetup(s, displays());
   if (!s.layouts.some((l) => l.id === s.activeLayout)) s.activeLayout = s.layouts[0].id;
   return s;
 }
@@ -98,6 +95,7 @@ function runCommand(c: ControlCommand): string | null {
   switch (c.type) {
     case 'hud': {
       const show = c.show ?? !hudVisible();
+      hudWanted = show;
       if (show) openHud();
       else hud?.hide();
       return null;
@@ -165,12 +163,32 @@ function displays(): DisplayInfo[] {
   }));
 }
 
-/** The display the HUD goes on: the chosen one, else the first that is not the primary, else the primary. */
-function hudDisplay(s: Settings): Electron.Display & { width: number; height: number } {
-  const all = screen.getAllDisplays();
-  const primary = screen.getPrimaryDisplay();
-  const d = all.find((x) => x.id === s.hudDisplayId) ?? all.find((x) => x.id !== primary.id) ?? primary;
-  return Object.assign(d, { width: d.size.width * d.scaleFactor, height: d.size.height * d.scaleFactor });
+/** Whether the player wants the HUD on screen. It can be wanted while its screen is not connected. */
+let hudWanted = true;
+let hudKey = '';
+
+/** Where the HUD goes. Without its screen it is a preview window on the main display, which only opens when asked for. */
+function hudPlace(): { display: Electron.Display; windowed: boolean; preview: boolean; key: string } {
+  const { width, height } = settings.setup.screen;
+  const on = displayFor(displays(), settings.hudDisplayId, settings.setup.screen);
+  const display = screen.getAllDisplays().find((d) => d.id === on?.id);
+  const windowed = settings.hudWindowed || !display;
+  return {
+    display: display ?? screen.getPrimaryDisplay(), windowed, preview: !display && !settings.hudWindowed,
+    key: windowed ? `window:${display?.id}:${width}x${height}` : `full:${display!.id}`,
+  };
+}
+
+/** Moves, opens or closes the HUD after the setup, the picked display or the connected displays changed. */
+function placeHud(): void {
+  const { key, preview } = hudPlace();
+  if (hud && key === hudKey) return;
+  const old = hud;
+  const wasPreview = !!old && hudKey.startsWith('window:undefined');
+  hud = null;
+  if (hudWanted && (!preview || wasPreview)) openHud();
+  old?.destroy();
+  pushControl();
 }
 
 function load(win: BrowserWindow, page: 'hud' | 'designer'): void {
@@ -209,7 +227,9 @@ function openHud(): void {
     hud.showInactive();
     return;
   }
-  const b = hudDisplay(settings).bounds;
+  const at = hudPlace();
+  hudKey = at.key;
+  const b = at.display.bounds;
   const w = new BrowserWindow({
     title: 'StellarSync HUD',
     x: b.x, y: b.y, width: b.width, height: b.height,
@@ -218,14 +238,18 @@ function openHud(): void {
     // Do not add backgroundThrottling: false to this window: together they stop touches after hide and show (electron#56379).
     // Windows only: on Linux this takes the window away from the window manager and can break full screen.
     ...(process.platform === 'win32' ? { focusable: false } : {}),
-    frame: settings.hudWindowed,
-    fullscreen: !settings.hudWindowed,
+    frame: at.windowed,
+    fullscreen: !at.windowed,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     webPreferences: webPrefs('hud'),
   });
   hud = w;
-  if (settings.hudWindowed) w.setBounds({ x: b.x + 40, y: b.y + 40, width: Math.round(b.width * 0.6), height: Math.round(b.height * 0.6) });
+  if (at.windowed) {
+    const { width, height } = settings.setup.screen;
+    const fit = Math.min((b.width * 0.6) / width, (b.height * 0.6) / height);
+    w.setContentBounds({ x: b.x + 40, y: b.y + 60, width: Math.round(width * fit), height: Math.round(height * fit) });
+  }
   load(w, 'hud');
   w.webContents.on('did-finish-load', () => w.webContents.send('link', lastLink));
   w.on('show', pushControl);
@@ -233,11 +257,13 @@ function openHud(): void {
   w.on('minimize', pushControl);
   w.on('restore', pushControl);
   w.on('closed', () => {
-    if (hud === w) hud = null;
+    if (hud === w) { hud = null; hudWanted = false; }
     pushControl();
   });
   w.showInactive();
 }
+
+const SETUP_FILTER = [{ name: 'StellarSync setup', extensions: ['json'] }];
 
 function connect(): void {
   telemetry.start({ host: settings.host, port: settings.port, passphrase: settings.passphrase });
@@ -247,18 +273,50 @@ function registerIpc(): void {
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:save', (_e, next: Settings) => {
     const prev = settings;
+    // a save that was on its way while another setup opened would put the old pages in the new setup
+    if (next.setup.id !== prev.setup.id) return;
     // the designer may hold an older page or auto setting than a Stream Deck press just chose, so keep ours
     const activeLayout = next.layouts.some((l) => l.id === prev.activeLayout) ? prev.activeLayout : next.layouts[0].id;
-    saveSettings({ ...next, activeLayout, autoPages: prev.autoPages });
+    saveSettings({ ...next, activeLayout, autoPages: prev.autoPages, otherSetups: prev.otherSetups });
     if (prev.host !== next.host || prev.port !== next.port || prev.passphrase !== next.passphrase) connect();
     if (prev.watchLog !== next.watchLog || prev.gameFolder !== next.gameFolder) watchLog();
-    if (hud && (prev.hudDisplayId !== next.hudDisplayId || prev.hudWindowed !== next.hudWindowed)) {
-      const show = hudVisible();
-      const old = hud;
-      hud = null;
-      if (show) openHud();
-      old.destroy();
-      pushControl();
+    placeHud();
+  });
+  ipcMain.handle('setup:run', (_e, c: SetupCommand): string | null => {
+    const lost = (n: number) => (n ? `${n} block${n > 1 ? 's' : ''} did not fit on that screen and ${n > 1 ? 'were' : 'was'} left out of the copy.` : null);
+    let note: string | null = null;
+    if (c.type === 'switch') saveSettings(switchSetup(settings, c.id));
+    else if (c.type === 'delete') saveSettings(deleteSetup(settings));
+    else if (c.type === 'import') saveSettings(importSetup(settings, c.file, c.takeColours));
+    else {
+      const { setup, dropped } = newSetup(settings, c.name, c.screen, c.hudDisplayId, c.start);
+      saveSettings(addSetup(settings, setup));
+      note = lost(dropped);
+    }
+    placeHud();
+    return note;
+  });
+  ipcMain.handle('setup:export', async () => {
+    const name = settings.setup.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().replace(/\.+$/, '') || 'setup';
+    const r = await dialog.showSaveDialog(designer!, {
+      title: 'Export this setup', defaultPath: path.join(app.getPath('documents'), `StellarSync ${name}.json`), filters: SETUP_FILTER,
+    });
+    if (r.canceled || !r.filePath) return null;
+    try {
+      fs.writeFileSync(r.filePath, JSON.stringify(exportSetup(settings), null, 2));
+      return { saved: r.filePath };
+    } catch (e) {
+      return { error: `The setup could not be saved there: ${(e as Error).message}` };
+    }
+  });
+  ipcMain.handle('setup:read', async () => {
+    const r = await dialog.showOpenDialog(designer!, { title: 'Import a setup', filters: SETUP_FILTER, properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    try {
+      if (fs.statSync(r.filePaths[0]).size > 10_000_000) return { error: 'That file is not a StellarSync setup.' };
+      return readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+    } catch (e) {
+      return { error: `That file could not be read: ${(e as Error).message}` };
     }
   });
   ipcMain.handle('displays:list', () => displays());
@@ -351,7 +409,7 @@ app.whenReady().then(async () => {
   refreshLog();
   connect();
   openDesigner();
-  openHud();
+  placeHud(); // stays closed while the setup's screen is not connected
   designer!.webContents.on('did-finish-load', () => designer?.webContents.send('link', lastLink));
   try {
     control = await startControlServer({ file: path.join(app.getPath('userData'), CONTROL_FILE), state: controlState, run: runCommand });
@@ -359,8 +417,13 @@ app.whenReady().then(async () => {
     // the HUD works without it; only the Stream Deck plugin needs this
     console.error('Stream Deck control is not available:', (e as Error).message);
   }
-  screen.on('display-added', () => designer?.webContents.send('settings', settings));
-  screen.on('display-removed', () => designer?.webContents.send('settings', settings));
+  const displaysChanged = () => {
+    designer?.webContents.send('settings', settings);
+    placeHud();
+  };
+  screen.on('display-added', displaysChanged);
+  screen.on('display-removed', displaysChanged);
+  screen.on('display-metrics-changed', displaysChanged);
 });
 
 app.on('window-all-closed', () => app.quit());
