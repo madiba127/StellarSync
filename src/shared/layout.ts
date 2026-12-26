@@ -1,8 +1,10 @@
-import { BLOCKS, findView, type BlockOptions, type Category } from './blocks';
+import { BLOCKS, FULL, SPACE_LOOKS, findView, type BlockOptions, type Category } from './blocks';
 import type { PageContext } from './pages';
 
-export type ThemeName = 'terminal' | 'tiles' | 'deepspace';
+export type ThemeName = 'terminal' | 'tiles' | 'deepspace' | 'cockpit';
 export type ThemeChoice = ThemeName | 'mixed';
+
+export const THEME_NAMES: [ThemeName, string][] = [['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space'], ['cockpit', 'Cockpit']];
 
 export interface Placed {
   uid: string;
@@ -25,10 +27,17 @@ export interface Frame {
   y: number;
   w: number;
   h: number;
+  /** the frame's own theme; unset = the page's */
+  theme?: ThemeName;
 }
+
+/** Saved with each page. 1 (or missing) = pages from 0.3 and older, whose squares were twice as big. */
+export const GRID_VERSION = 2;
 
 export interface Layout {
   id: string;
+  /** see GRID_VERSION */
+  grid?: number;
   name: string;
   cols: number;
   rows: number;
@@ -40,10 +49,14 @@ export interface Layout {
   frames?: Frame[];
 }
 
-/** Nominal cell size and gap, in CSS pixels, before the grid is scaled to fit the screen. */
-export const CELL = 200;
+/**
+ * Nominal cell size and gap, in CSS pixels, before the grid is scaled to fit the screen. Two cells and the gap
+ * between them are 200 px, the size of a standard block (FULL cells each way).
+ */
+export const CELL = 94;
 export const GAP = 12;
 export const PAD = 12;
+export { FULL };
 
 /** The grid that fits a screen of this size with cells close to CELL px. */
 export function gridFor(width: number, height: number): { cols: number; rows: number } {
@@ -59,6 +72,9 @@ export function gridPx(cols: number, rows: number): { width: number; height: num
 export const MIXED: Record<Category, ThemeName> = {
   flight: 'deepspace', ship: 'tiles', travel: 'deepspace', combat: 'deepspace', pilot: 'terminal', game: 'deepspace', alerts: 'tiles', actions: 'tiles',
 };
+
+/** A page's section frames in Mixed take the Cockpit look they were made for. */
+export const frameTheme = (f: Frame, layout: Pick<Layout, 'theme'>): ThemeName => f.theme ?? (layout.theme === 'mixed' ? 'cockpit' : layout.theme);
 
 export function themeFor(item: Placed, layout: Pick<Layout, 'theme'>): ThemeName {
   if (item.theme) return item.theme;
@@ -76,15 +92,18 @@ export function fits(items: Placed[], cand: Pick<Placed, 'x' | 'y' | 'w' | 'h'>,
 }
 
 /**
- * First free spot. On short, wide grids (the Edge is 12×3) it fills column by column so related blocks stay
+ * First free spot. On short, wide grids (the Edge is 24×6) it fills column by column so related blocks stay
  * side by side; on taller grids it fills row by row.
  */
 export function findSpot(items: Placed[], w: number, h: number, cols: number, rows: number): { x: number; y: number } | null {
   const free = (x: number, y: number) => fits(items, { x, y, w, h }, cols, rows);
-  if (rows <= 3) {
-    for (let x = 0; x + w <= cols; x++) for (let y = 0; y + h <= rows; y++) if (free(x, y)) return { x, y };
-  } else {
-    for (let y = 0; y + h <= rows; y++) for (let x = 0; x + w <= cols; x++) if (free(x, y)) return { x, y };
+  // standard blocks line up with each other first; a spot between the lines is the second choice
+  for (const [sx, sy] of [[w > 1 ? FULL : 1, h > 1 ? FULL : 1], [1, 1]] as const) {
+    if (rows <= 3 * FULL + 1) {
+      for (let x = 0; x + w <= cols; x += sx) for (let y = 0; y + h <= rows; y += sy) if (free(x, y)) return { x, y };
+    } else {
+      for (let y = 0; y + h <= rows; y += sy) for (let x = 0; x + w <= cols; x += sx) if (free(x, y)) return { x, y };
+    }
   }
   return null;
 }
@@ -133,6 +152,35 @@ export function frameFits(frames: Frame[], cand: Rect, cols: number, rows: numbe
   return !frames.some((f) => f.id !== ignoreId && overlaps(f, cand));
 }
 
+const FIXED_BLOCKS = new Set(['fa_panel', 'pages', 'page_button', 'split_key', 'power_bank', 'flight_instruments', 'alert_list']);
+
+/** The theme that draws a block just as 0.3 did, for blocks that had one fixed design then; undefined for the rest. */
+function oldDesign(it: Placed): ThemeName | undefined {
+  if (FIXED_BLOCKS.has(it.block)) return 'cockpit';
+  if (it.block === 'master') return it.opts?.look === 'space' ? 'deepspace' : 'cockpit';
+  if (it.block === 'mode_select') return it.view === 'split' ? 'deepspace' : 'cockpit';
+  if (it.block !== 'action') return undefined;
+  const look = it.opts?.look;
+  if (it.view === 'lever' || it.view === 'wide') return 'cockpit';
+  if (it.view === 'slide') return look === 'eject' ? 'cockpit' : 'deepspace';
+  return !look || look === 'standard' ? undefined : SPACE_LOOKS.has(look) ? 'deepspace' : 'cockpit';
+}
+
+/**
+ * Bring a page saved by 0.3 or older to the finer grid. Every size and place doubles, so nothing moves on screen,
+ * and blocks that ignored the theme get the theme that matches how they looked. Returns true when it changed the page.
+ */
+export function upgradeLayout(l: Layout): boolean {
+  if ((l.grid ?? 1) >= GRID_VERSION) return false;
+  l.cols *= 2;
+  l.rows *= 2;
+  for (const r of [...l.items, ...(l.frames ?? [])]) { r.x *= 2; r.y *= 2; r.w *= 2; r.h *= 2; }
+  for (const it of l.items) { const t = oldDesign(it); if (t) it.theme = t; }
+  for (const f of l.frames ?? []) f.theme = 'cockpit';
+  l.grid = GRID_VERSION;
+  return true;
+}
+
 /** Drop items that no longer fit (e.g. after a smaller screen was picked) and unknown blocks. Returns how many were removed. */
 export function normalise(layout: Layout): number {
   const kept: Placed[] = [];
@@ -179,10 +227,10 @@ const STARTERS = {
 
 export type StarterId = keyof typeof STARTERS;
 
-/** A ready-made page for this grid. Made for the Xeneon Edge's 12×3, but works on any grid. */
+/** A ready-made page for this grid. Made for the Xeneon Edge's 24×6, but works on any grid. */
 export function starterLayout(id: StarterId, cols: number, rows: number): Layout {
   const s: { name: string; auto?: PageContext; blocks: Wanted[] } = STARTERS[id];
-  const l: Layout = { id, name: s.name, cols, rows, theme: 'deepspace', items: [], ...(s.auto ? { auto: s.auto } : {}) };
+  const l: Layout = { id, grid: GRID_VERSION, name: s.name, cols, rows, theme: 'deepspace', items: [], ...(s.auto ? { auto: s.auto } : {}) };
   for (const [b, v, o] of s.blocks) place(l, b, v, undefined, o);
   return l;
 }

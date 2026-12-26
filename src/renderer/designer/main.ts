@@ -1,10 +1,10 @@
 import { ALERT_RULES, ruleConfig, type AlertRuleConfig } from '../../shared/alerts';
-import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, PAGE_ICONS, SLIDE_LOOKS, SPLIT_PAIRS, WIDE_LOOKS, findView, type BlockDef, type BlockOptions, type Category } from '../../shared/blocks';
+import { ACTION_PRESETS, BLOCKS, BUTTON_LOOKS, CATEGORY_LABEL, PAGE_ICONS, SLIDE_LOOKS, SPLIT_PAIRS, WIDE_LOOKS, WORDS, findView, type BlockDef, type BlockOptions, type Category, type WordsId } from '../../shared/blocks';
 import { LOG_TABS, shownTabs } from '../../shared/gamelog';
 import { LIGHT_PRESETS, LIGHT_STATES, effectivePalette, isHex, type LightState, type Palette } from '../../shared/lights';
 import type { DisplayInfo, ShipArt } from '../../shared/bridge';
 import type { PageContext } from '../../shared/pages';
-import { CELL, GAP, PAD, fits, frameFits, frameOf, gridFor, placeInFrame, type Frame, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
+import { CELL, GAP, GRID_VERSION, PAD, THEME_NAMES, fits, frameFits, frameOf, frameTheme, gridFor, placeInFrame, type Frame, gridPx, newUid, place, reflow, starterLayout, type Layout, type StarterId, type Placed, type ThemeChoice, type ThemeName } from '../../shared/layout';
 import type { Settings } from '../../shared/settings';
 import { Live, cellLeft } from '../live';
 import { frameHtml } from '../looks';
@@ -109,7 +109,7 @@ function renderBar(): void {
   ($('windowed') as HTMLInputElement).checked = s.hudWindowed;
   $('toggleHud').textContent = live.control.hudVisible ? 'Hide HUD' : 'Show HUD';
 
-  const themes: [ThemeChoice, string][] = [['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space'], ['mixed', 'Mixed']];
+  const themes: [ThemeChoice, string][] = [...THEME_NAMES, ['mixed', 'Mixed']];
   $('themes').replaceChildren(...themes.map(([id, label]) => h('button', {
     class: `btn${layout().theme === id ? ' on' : ''}`, text: label, title: id === 'mixed' ? 'Ship and action blocks use Tiles, pilot blocks use Terminal, the rest Deep Space' : undefined,
     onclick: () => mutateLayout((l) => { l.theme = id; }),
@@ -139,10 +139,10 @@ function addPagePicker(): HTMLElement {
 
 function addPage(kind: 'blank' | 'copy' | StarterId): void {
   const d = hudDisplayInfo();
-  const g = d ? gridFor(d.width, d.height) : { cols: 12, rows: 3 };
+  const g = d ? gridFor(d.width, d.height) : { cols: 24, rows: 6 };
   const id = newUid();
   const cur = layout();
-  const page: Layout = kind === 'blank' ? { id, name: `Page ${live.settings.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: cur.theme, items: [] }
+  const page: Layout = kind === 'blank' ? { id, grid: GRID_VERSION, name: `Page ${live.settings.layouts.length + 1}`, cols: g.cols, rows: g.rows, theme: cur.theme, items: [] }
     : kind === 'copy' ? { ...structuredClone(cur), id, name: `${cur.name} copy`.slice(0, 30), auto: undefined, items: cur.items.map((i) => ({ ...structuredClone(i), uid: newUid() })) }
     : { ...starterLayout(kind, g.cols, g.rows), id, theme: cur.theme };
   // only one page can open by itself for each place, and one the player already set up wins
@@ -267,7 +267,7 @@ let scale = 1;
 const cellAt = (clientX: number, clientY: number, w: number, hh: number) => {
   const r = canvas.getBoundingClientRect();
   const px = (clientX - r.left) / scale - PAD, py = (clientY - r.top) / scale - PAD;
-  return { x: Math.round(px / (CELL + GAP) - w / 2 + 0.5), y: Math.round(py / (CELL + GAP) - hh / 2 + 0.5) };
+  return { x: Math.round(px / (CELL + GAP) - w / 2), y: Math.round(py / (CELL + GAP) - hh / 2) };
 };
 
 function ghost(at: { x: number; y: number; w: number; h: number } | null, ok = true): void {
@@ -321,7 +321,7 @@ function buildCanvas(): void {
   }
   const accent = effectivePalette(live.settings.lights?.palette).warning;
   for (const f of l.frames ?? []) {
-    canvas.insertAdjacentHTML('beforeend', frameHtml(f, accent));
+    canvas.insertAdjacentHTML('beforeend', frameHtml(f, accent, frameTheme(f, l)));
     const box = canvas.lastElementChild as HTMLElement;
     if (f.id === selectedFrame) box.classList.add('fsel');
     const tab = h('button', { type: 'button', class: 'frametab', 'aria-label': `${f.title} frame, select to edit`, style: `left:${box.style.left};top:${box.style.top};width:${box.style.width}` });
@@ -354,7 +354,9 @@ function startMove(e: PointerEvent, it: Placed): void {
     if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
     moved = true;
     el.classList.add('dragging');
-    target = cellAt(ev.clientX, ev.clientY, it.w, it.h);
+    // move by whole squares from where it was, so the block does not jump to the pointer
+    const step = (CELL + GAP) * scale;
+    target = { x: it.x + Math.round((ev.clientX - start.x) / step), y: it.y + Math.round((ev.clientY - start.y) / step) };
     ghost({ ...target, w: it.w, h: it.h }, fits(layout().items, { ...target, w: it.w, h: it.h }, layout().cols, layout().rows, it.uid));
   };
   const up = () => {
@@ -373,7 +375,7 @@ function startMove(e: PointerEvent, it: Placed): void {
 
 function drawCanvas(): void {
   const l = layout();
-  const key = JSON.stringify([l.id, l.cols, l.rows, selected, selectedFrame, l.frames, live.settings.lights?.palette.warning, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h])]);
+  const key = JSON.stringify([l.id, l.cols, l.rows, selected, selectedFrame, l.frames, live.settings.lights?.palette.warning, l.theme, l.items.map((i) => [i.uid, i.x, i.y, i.w, i.h])]);
   if (key !== canvasKey) { canvasKey = key; buildCanvas(); }
   const ctx = live.ctx();
   for (const it of l.items) {
@@ -403,6 +405,22 @@ function setItem(uid: string, fn: (p: Placed) => void): void {
   mutateLayout((l) => { const x = l.items.find((i) => i.uid === uid); if (x) fn(x); });
 }
 
+function themePicker(title: string, cur: ThemeName | undefined, pick: (id: ThemeName | undefined) => void): Node {
+  const themes: [ThemeName | undefined, string][] = [[undefined, 'Page theme'], ...THEME_NAMES];
+  return h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: title }), h('div', { class: 'seg' }, ...themes.map(([id, label]) => h('button', {
+    class: `btn small${cur === id ? ' on' : ''}`, text: label, onclick: () => pick(id),
+  }))));
+}
+
+/** What the button's two positions are called. */
+function wordsPicker(it: Placed): Node {
+  const sel = h('select', { 'aria-label': 'Wording' }) as HTMLSelectElement;
+  sel.append(h('option', { value: '', text: 'Automatic (fits the action)', selected: !it.opts?.words }),
+    ...Object.entries(WORDS).map(([id, w]) => h('option', { value: id, text: w.name, selected: id === it.opts?.words })));
+  sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, words: (sel.value || undefined) as WordsId | undefined }; }));
+  return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Wording' }), sel);
+}
+
 function blockPanel(it: Placed): Node[] {
   const found = findView(it.block, it.view)!;
   const def = found.def;
@@ -423,17 +441,14 @@ function blockPanel(it: Placed): Node[] {
       },
     })))));
   }
-  const themes: [ThemeName | undefined, string][] = [[undefined, 'Page theme'], ['terminal', 'Terminal'], ['tiles', 'Tiles'], ['deepspace', 'Deep Space']];
-  nodes.push(h('div', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Block theme' }), h('div', { class: 'seg' }, ...themes.map(([id, label]) => h('button', {
-    class: `btn small${it.theme === id ? ' on' : ''}`, text: label,
-    onclick: () => setItem(it.uid, (p) => { if (id) p.theme = id; else delete p.theme; }),
-  })))));
+  nodes.push(themePicker('Block theme', it.theme, (id) => setItem(it.uid, (p) => { if (id) p.theme = id; else delete p.theme; })));
 
   const labelInput = h('input', { type: 'text', value: it.opts?.label ?? '', placeholder: model?.label ?? '', 'aria-label': 'Label' }) as HTMLInputElement;
   labelInput.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, label: labelInput.value.trim() || undefined }; }));
   nodes.push(h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Label' }), labelInput));
 
   if (def.action) nodes.push(...actionSettings(it));
+  if (def.action || it.block === 'split_key') nodes.push(wordsPicker(it));
   if (it.block === 'page_button') nodes.push(...pageButtonSettings(it));
   if (def.action && it.view === 'button') nodes.push(lookPicker(it));
   if (def.action && it.view === 'wide') nodes.push(simpleLookPicker(it, WIDE_LOOKS, 'bigkey', 'Lift cover suits hold-to-confirm actions like self destruct: the cover lifts while you hold.'));
@@ -542,27 +557,27 @@ function simpleLookPicker(it: Placed, looks: { id: string; name: string }[], def
   return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Button look' }), sel, h('div', { class: 'note', text: note }));
 }
 
-/** Which system an ON / OFF key controls. Only systems the game gives separate ON and OFF actions for are listed. */
+/** Which system an ON / OFF key controls. Only systems the game gives a separate action for each way are listed. */
 function splitPicker(it: Placed): Node {
   const sel = h('select', { 'aria-label': 'System' }) as HTMLSelectElement;
   const cur = it.opts?.action ?? SPLIT_PAIRS[0]!.id;
   sel.append(...SPLIT_PAIRS.map((p) => h('option', { value: p.id, text: p.label, selected: p.id === cur })));
   sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, action: sel.value }; }));
   return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'System' }), sel,
-    h('div', { class: 'note', text: 'Gravity comp and Prox assist have no state in the telemetry, so neither half lights for them.' }));
+    h('div', { class: 'note', text: 'Gravity comp, Prox assist and Port locks have no state in the telemetry, so neither half lights for them.' }));
 }
 
 function lookPicker(it: Placed): Node {
   const sel = h('select', { 'aria-label': 'Button look' }) as HTMLSelectElement;
   const cur = it.opts?.look ?? 'standard';
-  for (const [fam, label] of [['theme', 'Follows the block theme'], ['aircraft', 'Aircraft style'], ['space', 'Space style']] as const) {
+  for (const [fam, label] of [['theme', 'Plain'], ['aircraft', 'Aircraft style'], ['space', 'Space style']] as const) {
     const g = h('optgroup', { label });
     for (const l of BUTTON_LOOKS.filter((x) => x.family === fam)) g.append(h('option', { value: l.id, text: l.name, selected: l.id === cur }));
     sel.append(g);
   }
   sel.addEventListener('change', () => setItem(it.uid, (p) => { p.opts = { ...p.opts, look: sel.value === 'standard' ? undefined : sel.value }; }));
   return h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Button look' }), sel,
-    h('div', { class: 'note', text: 'Switch to the Lever view for a gear handle, Slider for slide to engage, or Wide key for a big key or lift cover. Guarded switch, Hold ring and Round hold key suit hold-to-confirm actions like eject.' }));
+    h('div', { class: 'note', text: 'Switch to the Lever view for a gear handle, Slider for slide to engage, or Wide key for a big key or lift cover. Small and Strip are compact keys with one design. Guarded switch, Hold ring and Round hold key suit hold-to-confirm actions like eject.' }));
 }
 
 /** One row per light state: a colour picker, plus a reset when reset is given. */
@@ -734,6 +749,7 @@ function framePanel(f: Frame): Node[] {
   return [
     h('div', { class: 'row between' }, h('span', { class: 'eyebrow accent', text: 'Section frame' }), h('button', { class: 'btn small', text: 'Done', onclick: () => { selectedFrame = null; renderAll(); } })),
     h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Title' }), title),
+    themePicker('Frame theme', f.theme, (id) => setFrame(f.id, (x) => { if (id) x.theme = id; else delete x.theme; })),
     h('div', { class: 'note', text: `${f.w} × ${f.h} squares, starting at column ${f.x + 1}, row ${f.y + 1}. ${inner} ${inner === 1 ? 'block sits' : 'blocks sit'} inside and ${inner === 1 ? 'is' : 'are'} drawn a little smaller to make room for the title.` }),
     cut ? h('div', { class: 'note warn', text: `${cut} ${cut === 1 ? 'block crosses' : 'blocks cross'} the frame's edge and ${cut === 1 ? 'is' : 'are'} drawn at full size. Move ${cut === 1 ? 'it' : 'them'} wholly inside or outside.` }) : null,
     h('div', { class: 'row', style: 'margin-top:auto' },
@@ -764,6 +780,16 @@ function frameSettings(): Node[] {
   ];
 }
 
+/** Shown while blocks on the page have their own theme, which the page theme does not change. */
+function ownThemes(): Node[] {
+  const n = [...layout().items, ...(layout().frames ?? [])].filter((x) => x.theme).length;
+  if (!n) return [];
+  return [
+    h('div', { class: 'note', text: `${n} ${n === 1 ? 'block or frame has its' : 'blocks and frames have their'} own theme, so the page theme does not change ${n === 1 ? 'it' : 'them'}. Buttons from version 0.3 start this way to keep how they looked.` }),
+    h('button', { class: 'btn small', text: 'Use the page theme everywhere', onclick: () => mutateLayout((l) => { for (const x of [...l.items, ...(l.frames ?? [])]) delete x.theme; }) }),
+  ];
+}
+
 function generalPanel(): Node[] {
   const s = live.settings;
   const host = h('input', { type: 'text', value: s.host, 'aria-label': 'Host' }) as HTMLInputElement;
@@ -783,6 +809,7 @@ function generalPanel(): Node[] {
     s.layouts.length > 1 ? h('div', { class: 'row' },
       h('button', { class: 'btn small', text: 'Move left', onclick: () => movePage(-1) }),
       h('button', { class: 'btn small', text: 'Move right', onclick: () => movePage(1) })) : null,
+    ...ownThemes(),
     h('label', { class: 'group' }, h('span', { class: 'eyebrow', text: 'Open this page by itself' }), autoPicker()),
     h('div', { class: `note${live.control.autoPages ? '' : ' warn'}`, text: live.control.autoPages
       ? 'The page opens when you board or leave a ship. You can still change page at any time, and your choice stays until you next board or leave.'

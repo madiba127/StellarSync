@@ -1,43 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { BLOCKS, Traces, findView } from '../src/shared/blocks';
-import { starterLayout, starterLayouts, fits, gridFor, gridPx, place, reflow, themeFor } from '../src/shared/layout';
+import { CELL, GAP, PAD, starterLayout, starterLayouts, fits, gridFor, gridPx, place, reflow, themeFor, upgradeLayout, type Layout } from '../src/shared/layout';
 import { buildFrame, initialState } from '../src/mock/scenario';
 
 describe('grid', () => {
-  it('fits the Xeneon Edge as 12 × 3 cells', () => {
-    expect(gridFor(2560, 720)).toEqual({ cols: 12, rows: 3 });
-    expect(gridPx(12, 3).height).toBeLessThanOrEqual(720);
+  it('fits the Xeneon Edge as 24 × 6 cells', () => {
+    expect(gridFor(2560, 720)).toEqual({ cols: 24, rows: 6 });
+    expect(gridPx(24, 6).height).toBeLessThanOrEqual(720);
   });
   it('fits other monitors', () => {
-    expect(gridFor(1920, 1080)).toEqual({ cols: 9, rows: 5 });
-    expect(gridFor(3440, 1440)).toEqual({ cols: 16, rows: 6 });
+    expect(gridFor(1920, 1080)).toEqual({ cols: 18, rows: 10 });
+    expect(gridFor(3440, 1440)).toEqual({ cols: 32, rows: 13 });
   });
 });
 
 describe('layout', () => {
   it('makes a default Edge layout with no overlaps', () => {
-    const l = starterLayout('flight', 12, 3);
+    const l = starterLayout('flight', 24, 6);
     expect(l.items.length).toBeGreaterThan(12);
-    for (const it of l.items) expect(fits(l.items, it, 12, 3, it.uid)).toBe(true);
+    for (const it of l.items) expect(fits(l.items, it, 24, 6, it.uid)).toBe(true);
   });
   it('fills every starter page without overlaps, and each has a page switch', () => {
-    for (const [c, r] of [[12, 3], [9, 5], [16, 6]]) for (const l of starterLayouts(c, r)) {
+    for (const [c, r] of [[24, 6], [18, 10], [32, 13]]) for (const l of starterLayouts(c, r)) {
       for (const it of l.items) expect(fits(l.items, it, c, r, it.uid)).toBe(true);
       expect(l.items.some((i) => i.block === 'pages'), `${l.name} ${c}×${r}`).toBe(true);
     }
-    expect(starterLayouts(12, 3).map((l) => l.auto)).toEqual([undefined, 'ship', 'foot']);
+    expect(starterLayouts(24, 6).map((l) => l.auto)).toEqual([undefined, 'ship', 'foot']);
   });
   it('refuses a block where there is no room', () => {
-    const l = starterLayout('flight', 2, 2);
+    const l = starterLayout('flight', 4, 4);
     expect(l.items).toHaveLength(1);
     expect(place(l, 'speed', 'digits')).toBeNull();
   });
   it('reflows to a smaller grid and reports what did not fit', () => {
-    const l = starterLayout('flight', 12, 3);
+    const l = starterLayout('flight', 24, 6);
     const n = l.items.length;
-    const dropped = reflow(l, 4, 3);
+    const dropped = reflow(l, 8, 6);
     expect(l.items.length + dropped.length).toBe(n);
-    for (const it of l.items) expect(it.x + it.w).toBeLessThanOrEqual(4);
+    for (const it of l.items) expect(it.x + it.w).toBeLessThanOrEqual(8);
   });
   it('mixed theme gives ship blocks Tiles and pilot blocks Terminal', () => {
     const base = { uid: 'a', x: 0, y: 0, w: 1, h: 1 };
@@ -45,6 +45,52 @@ describe('layout', () => {
     expect(themeFor({ ...base, block: 'vitals', view: 'list' }, { theme: 'mixed' })).toBe('terminal');
     expect(themeFor({ ...base, block: 'speed', view: 'digits' }, { theme: 'mixed' })).toBe('deepspace');
     expect(themeFor({ ...base, block: 'speed', view: 'digits', theme: 'tiles' }, { theme: 'mixed' })).toBe('tiles');
+  });
+});
+
+describe('pages from 0.3 and older', () => {
+  const old = (): Layout => ({ id: 'p', name: 'P', cols: 12, rows: 3, theme: 'tiles', frames: [{ id: 'f', title: 'Gear', x: 3, y: 0, w: 2, h: 2 }], items: [
+    { uid: 'a', block: 'speed', view: 'digits', x: 1, y: 2, w: 1, h: 1 },
+    { uid: 'b', block: 'action', view: 'lever', x: 3, y: 0, w: 1, h: 2, opts: { action: 'v_toggle_landing_system' } },
+    { uid: 'c', block: 'action', view: 'button', x: 4, y: 0, w: 1, h: 1, opts: { action: 'v_lights', look: 'hex' } },
+    { uid: 'd', block: 'action', view: 'button', x: 4, y: 1, w: 1, h: 1, opts: { action: 'v_lights' }, theme: 'terminal' },
+    { uid: 'e', block: 'gamelog', view: 'panel', x: 6, y: 0, w: 3, h: 2 },
+  ] });
+  it('keep every block in the same place at the same size', () => {
+    const was = old(), l = old();
+    expect(upgradeLayout(l)).toBe(true);
+    expect(gridPx(l.cols, l.rows)).toEqual({ width: 12 * 200 + 11 * 12 + 24, height: 3 * 200 + 2 * 12 + 24 });
+    l.items.forEach((it, i) => {
+      const o = was.items[i]!;
+      expect(PAD + it.x * (CELL + GAP)).toBe(12 + o.x * 212);
+      expect(it.h * CELL + (it.h - 1) * GAP).toBe(o.h * 200 + (o.h - 1) * 12);
+      const v = findView(it.block, it.view)!.view;
+      expect([it.w, it.h]).toEqual([v.w, v.h]);
+    });
+    expect(l.frames![0]).toMatchObject({ x: 6, y: 0, w: 4, h: 4, theme: 'cockpit' });
+  });
+  it('keep the look of blocks that ignored the theme', () => {
+    const l = old();
+    upgradeLayout(l);
+    expect(l.items.map((i) => i.theme)).toEqual([undefined, 'cockpit', 'deepspace', 'terminal', undefined]);
+  });
+  it('are changed only once, and new pages never', () => {
+    const l = old();
+    upgradeLayout(l);
+    const once = structuredClone(l);
+    expect(upgradeLayout(l)).toBe(false);
+    expect(l).toEqual(once);
+    for (const s of starterLayouts(24, 6)) expect(upgradeLayout(s)).toBe(false);
+  });
+});
+
+describe('small buttons', () => {
+  it('take one square, and standard blocks still line up around them', () => {
+    const l: Layout = { id: 'p', grid: 2, name: 'P', cols: 24, rows: 6, theme: 'tiles', items: [] };
+    expect(place(l, 'action', 'small')).toMatchObject({ x: 0, y: 0, w: 1, h: 1 });
+    expect(place(l, 'action', 'small')).toMatchObject({ x: 0, y: 1 });
+    expect(place(l, 'speed', 'digits')).toMatchObject({ x: 0, y: 2, w: 2, h: 2 });
+    expect(place(l, 'action', 'strip')).toMatchObject({ x: 0, y: 4, w: 2, h: 1 });
   });
 });
 

@@ -48,6 +48,8 @@ export interface BlockModel {
   /** button kind: which drawing to use (see BUTTON_LOOKS), and the lamp state */
   look?: string;
   light?: LightState;
+  /** words printed on the button for its on and off positions; unset = ON and OFF */
+  legend?: [on: string, off: string];
   /** button kind: the game action it sends; hold = the game wants it held to confirm */
   act?: string;
   hold?: boolean;
@@ -82,6 +84,9 @@ export interface Ctx {
   logUi?: LogUi;
 }
 
+/** Grid cells along each side of a standard block. The smallest buttons are one cell. */
+export const FULL = 2;
+
 export interface BlockView {
   id: string;
   name: string;
@@ -96,6 +101,8 @@ export interface BlockOptions {
   label?: string;
   icon?: string;
   holdMs?: number;
+  /** wording for on and off, see WORDS; unset = the usual words for the action */
+  words?: WordsId;
   /** button drawing for action blocks, or 'space' for the master caution caps */
   look?: string;
   /** this block's own light colours, laid over the global palette */
@@ -129,7 +136,8 @@ function idle(label: string, kind: Kind, extra: Partial<BlockModel> = {}): Block
   return { kind, label, value: DASH, sub: NO_SHIP, tone: 'muted', idle: true, ...extra };
 }
 
-const v = (id: string, name: string, w: number, h: number, render: BlockView['render']): BlockView => ({ id, name, w, h, render });
+/** A view sized in standard blocks; w and h may be halves, for small buttons. */
+const v = (id: string, name: string, w: number, h: number, render: BlockView['render']): BlockView => ({ id, name, w: w * FULL, h: h * FULL, render });
 
 const on = (a: Availability | null | undefined): ChipState => (a?.enabled === false ? 'off' : a?.active ? 'on' : 'off');
 
@@ -425,7 +433,7 @@ export const BLOCKS: BlockDef[] = [
         const s = veh(f)?.shields; if (!s) return idle('Shield faces', 'faces', { faces: [] });
         return { kind: 'faces', label: 'Shield faces', icon: 'shield', faces: s.faces.map(pct), group: 'ship' };
       }),
-      ...([['holo', 'Hologram 2×2', 2, 2], ['holo3', 'Hologram 3×3', 3, 3], ['holo1', 'Hologram compact', 1, 1]] as const).map(([id, name, w, h]) =>
+      ...([['holo', 'Hologram', 2, 2], ['holo3', 'Hologram, large', 3, 3], ['holo1', 'Hologram compact', 1, 1]] as const).map(([id, name, w, h]) =>
         v(id, name, w, h, (f) => {
           const s = veh(f);
           if (!s) return idle('Shields', 'holo', { faces: [], hull: 0 });
@@ -941,7 +949,21 @@ export interface ActionPreset {
   press?: string;
   /** look the button gets when added from the library */
   look?: string;
+  /** usual wording; unset = On / Off */
+  words?: WordsId;
 }
+
+/** Wording a button can use: what its two positions say, and what it reports while in them. */
+export const WORDS = {
+  onoff: { name: 'On / Off', legend: ['ON', 'OFF'], state: ['ON', 'OFF'] },
+  open: { name: 'Open / Close', legend: ['OPEN', 'CLOSE'], state: ['OPEN', 'CLOSED'] },
+  lock: { name: 'Lock / Unlock', legend: ['LOCK', 'UNLOCK'], state: ['LOCKED', 'UNLOCKED'] },
+  updown: { name: 'Down / Up', legend: ['DOWN', 'UP'], state: ['DOWN', 'UP'] },
+} satisfies Record<string, { name: string; legend: [string, string]; state: [string, string] }>;
+export type WordsId = keyof typeof WORDS;
+
+/** The words the player picked, or undefined for the usual ones. */
+const ownWords = (o: BlockOptions) => (o.words && Object.hasOwn(WORDS, o.words) ? WORDS[o.words] : undefined);
 
 const flag = (b: boolean | undefined | null, yes = 'ON', no = 'OFF') => (b == null ? null : { on: b, text: b ? yes : no });
 
@@ -953,11 +975,11 @@ function gearLike(g: string | null | undefined, up = 'UP', down = 'DOWN'): { on:
 }
 
 export const ACTION_PRESETS: ActionPreset[] = [
-  { action: 'v_toggle_landing_system', label: 'Gear', icon: 'gear', state: (f) => gearLike(veh(f)?.flight?.state?.gear) },
+  { action: 'v_toggle_landing_system', label: 'Gear', icon: 'gear', words: 'updown', state: (f) => gearLike(veh(f)?.flight?.state?.gear) },
   { action: 'v_lights', label: 'Lights', icon: 'lights', state: (f) => flag(veh(f)?.lights_enabled) },
   { action: 'v_vtol_toggle', label: 'VTOL', icon: 'vtol', state: (f) => gearLike(veh(f)?.flight?.state?.vtol, 'OFF', 'ON') },
-  { action: 'v_toggle_all_doors', label: 'Doors', icon: 'dooropen', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.open_state === 'DOOR_OPEN_STATE_OPENED', 'OPEN', 'CLOSED') : null; } },
-  { action: 'v_toggle_all_doorlocks', label: 'Lock', icon: 'doorlock', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.lock_state === 'DOOR_LOCK_STATE_LOCKED', 'LOCKED', 'UNLOCKED') : null; } },
+  { action: 'v_toggle_all_doors', label: 'Doors', icon: 'dooropen', words: 'open', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.open_state === 'DOOR_OPEN_STATE_OPENED', 'OPEN', 'CLOSED') : null; } },
+  { action: 'v_toggle_all_doorlocks', label: 'Lock', icon: 'doorlock', words: 'lock', state: (f) => { const d = veh(f)?.doors; return d ? flag(d.lock_state === 'DOOR_LOCK_STATE_LOCKED', 'LOCKED', 'UNLOCKED') : null; } },
   { action: 'v_flightready', label: 'Flight ready', icon: 'flightready', press: 'READY' },
   { action: 'v_power_toggle', label: 'Power', icon: 'power', state: (f) => flag(veh(f)?.power?.powerplants) },
   { action: 'v_power_toggle_shields', label: 'Shields', icon: 'shield', state: (f) => flag(veh(f)?.power?.shield_generators) },
@@ -977,7 +999,7 @@ export const ACTION_PRESETS: ActionPreset[] = [
   { action: 'v_self_destruct', label: 'Self destruct', icon: 'reset', press: 'HOLD', look: 'holdring' },
 ];
 
-/** How an action button can be drawn. Standard follows the block theme; the others are fixed designs. */
+/** How an action button can be drawn. All of them take their colours, edges and lettering from the block theme. */
 export const BUTTON_LOOKS: { id: string; name: string; family: 'theme' | 'aircraft' | 'space' }[] = [
   { id: 'standard', name: 'Standard', family: 'theme' },
   { id: 'toggle', name: 'Toggle switch', family: 'aircraft' },
@@ -993,14 +1015,17 @@ export const BUTTON_LOOKS: { id: string; name: string; family: 'theme' | 'aircra
   { id: 'round', name: 'Round hold key', family: 'aircraft' },
 ];
 
-/** Drawings for the Wide key view (2×1). */
+/** Looks made for the Deep Space theme; the others were made for Cockpit. */
+export const SPACE_LOOKS = new Set([...BUTTON_LOOKS.filter((l) => l.family === 'space').map((l) => l.id), 'slide', 'split', 'space']);
+
+/** Drawings for the Wide key view. */
 export const WIDE_LOOKS: { id: string; name: string }[] = [
   { id: 'bigkey', name: 'Big key' },
   { id: 'hazard', name: 'Big key, hazard frame' },
   { id: 'cover', name: 'Lift cover (for hold-to-confirm actions)' },
 ];
 
-/** Drawings for the Slider view (2×1). */
+/** Drawings for the Slider view. */
 export const SLIDE_LOOKS: { id: string; name: string }[] = [
   { id: 'slide', name: 'Slide to engage' },
   { id: 'eject', name: 'Slide to eject (red)' },
@@ -1014,23 +1039,30 @@ export function actionModel(f: TelemetryFrame, opts: BlockOptions, view = 'butto
   const label = opts.label || preset?.label || opts.action || 'Action';
   const icon = opts.icon || preset?.icon || 'flightready';
   const st = preset?.state?.(f) ?? null;
-  const look = view === 'lever' ? 'lever'
+  const own = ownWords(opts);
+  const legend = (own ?? WORDS[preset?.words ?? 'onoff']).legend;
+  // spooling and moving keep their own words
+  const text = !st ? own && own.legend.join(' / ') : own && st.light !== 'moving' ? own.state[st.on ? 0 : 1] : st.text;
+  const look = view === 'small' || view === 'strip' ? view
+    : view === 'lever' ? 'lever'
     : view === 'slide' ? (opts.look === 'eject' ? 'eject' : 'slide')
     : view === 'wide' ? (WIDE_LOOKS.some((l) => l.id === opts.look) ? opts.look : 'bigkey')
     : opts.look && opts.look !== 'standard' ? opts.look : undefined;
   const hold = !!opts.action && HOLD_TO_CONFIRM.has(opts.action);
   if (look) {
     const light: LightState = st ? st.light ?? (st.on ? 'on' : 'off') : 'off';
-    return { kind: 'button', look, label, icon, light, state: st?.on ? 'on' : 'off', value: st?.text ?? preset?.press ?? (hold ? 'HOLD' : 'PRESS'), act: opts.action, hold };
+    return { kind: 'button', look, label, icon, light, state: st?.on ? 'on' : 'off', value: text ?? preset?.press ?? (hold ? 'HOLD' : 'PRESS'), legend, act: opts.action, hold };
   }
-  if (st) return { kind: 'toggle', label, icon, state: st.on ? 'on' : 'off', value: st.text, group: st.on ? 'action' : undefined, act: opts.action, hold };
-  return { kind: 'toggle', label, icon, state: 'off', value: preset?.press ?? 'PRESS', act: opts.action, hold };
+  if (st) return { kind: 'toggle', label, icon, state: st.on ? 'on' : 'off', value: text, group: st.on ? 'action' : undefined, act: opts.action, hold };
+  return { kind: 'toggle', label, icon, state: 'off', value: text ?? preset?.press ?? 'PRESS', act: opts.action, hold };
 }
 
 BLOCKS.push({
   id: 'action', name: 'Touch action', category: 'actions', field: 'TriggerGameAction (needs Game Telemetry Actions on)', action: true,
   views: [
     v('button', 'Button', 1, 1, (f, _c, o) => actionModel(f, o, 'button')),
+    v('small', 'Small', 0.5, 0.5, (f, _c, o) => actionModel(f, o, 'small')),
+    v('strip', 'Strip', 1, 0.5, (f, _c, o) => actionModel(f, o, 'strip')),
     v('lever', 'Lever', 1, 2, (f, _c, o) => actionModel(f, o, 'lever')),
     v('slide', 'Slider', 2, 1, (f, _c, o) => actionModel(f, o, 'slide')),
     v('wide', 'Wide key', 2, 1, (f, _c, o) => actionModel(f, o, 'wide')),
@@ -1044,7 +1076,7 @@ const presetLight = (f: TelemetryFrame, action: string): LightState | 'none' => 
 
 BLOCKS.push({
   id: 'fa_panel', name: 'Flight assist panel', category: 'actions', field: 'flight.settings, flight.state.gear, doors · each capsule sends its action', zones: true,
-  views: [v('panel', 'Annunciator 2×1', 2, 1, (f) => {
+  views: [v('panel', 'Annunciator', 2, 1, (f) => {
     const cells: [string, string][] = [['ESP', 'v_ifcs_toggle_esp'], ['G-SAFE', 'v_ifcs_toggle_gforce_safety'], ['LIMITER', 'v_ifcs_speed_limiter_toggle'], ['DCPL', 'v_ifcs_vector_decoupling_toggle'], ['GEAR', 'v_toggle_landing_system'], ['DOORS', 'v_toggle_all_doors']];
     const any = !!veh(f);
     return {
@@ -1117,6 +1149,8 @@ function pageKey(c: Ctx, o: BlockOptions, size: string): BlockModel {
 BLOCKS.push({
   id: 'page_button', name: 'Page button', category: 'actions', field: 'HUD pages · opens the page you pick, no game action needed', zones: true,
   views: [
+    v('small', 'Small', 0.5, 0.5, (_f, c, o) => pageKey(c, o, 'small')),
+    v('strip', 'Strip', 1, 0.5, (_f, c, o) => pageKey(c, o, 'strip')),
     v('square', 'Square', 1, 1, (_f, c, o) => pageKey(c, o, 'square')),
     v('wide', 'Wide', 2, 1, (_f, c, o) => pageKey(c, o, 'wide')),
     v('tall', 'Tall', 1, 2, (_f, c, o) => pageKey(c, o, 'tall')),
@@ -1124,14 +1158,17 @@ BLOCKS.push({
   ],
 });
 
-/** Systems that have separate ON and OFF actions in the game, for the split key. state reads the matching toggle preset. */
-export const SPLIT_PAIRS: { id: string; label: string; icon: string; on: string; off: string; state: string; onLight?: LightState; words?: [string, string] }[] = [
+/** Systems that have separate actions for each way in the game, for the split key. state reads the matching toggle preset. */
+export const SPLIT_PAIRS: { id: string; label: string; icon: string; on: string; off: string; state: string; onLight?: LightState; words?: WordsId }[] = [
   { id: 'lights', label: 'Lights', icon: 'lights', on: 'v_lights_on', off: 'v_lights_off', state: 'v_lights' },
   { id: 'vtol', label: 'VTOL', icon: 'vtol', on: 'v_vtol_on', off: 'v_vtol_off', state: 'v_vtol_toggle' },
   { id: 'decouple', label: 'Decoupled', icon: 'decouple', on: 'v_ifcs_vector_decoupling_on', off: 'v_ifcs_vector_decoupling_off', state: 'v_ifcs_vector_decoupling_toggle', onLight: 'caution' },
   { id: 'limiter', label: 'Limiter', icon: 'limiter', on: 'v_ifcs_speed_limiter_on', off: 'v_ifcs_speed_limiter_off', state: 'v_ifcs_speed_limiter_toggle' },
   { id: 'gsafe', label: 'G-safe', icon: 'gsafe', on: 'v_ifcs_gsafe_on', off: 'v_ifcs_gsafe_off', state: 'v_ifcs_toggle_gforce_safety' },
-  { id: 'gear', label: 'Gear', icon: 'gear', on: 'v_deploy_landing_system', off: 'v_retract_landing_system', state: 'v_toggle_landing_system', words: ['DOWN', 'UP'] },
+  { id: 'gear', label: 'Gear', icon: 'gear', on: 'v_deploy_landing_system', off: 'v_retract_landing_system', state: 'v_toggle_landing_system', words: 'updown' },
+  { id: 'doors', label: 'Doors', icon: 'dooropen', on: 'v_open_all_doors', off: 'v_close_all_doors', state: 'v_toggle_all_doors', words: 'open' },
+  { id: 'doorlocks', label: 'Door locks', icon: 'doorlock', on: 'v_lock_all_doors', off: 'v_unlock_all_doors', state: 'v_toggle_all_doorlocks', words: 'lock' },
+  { id: 'ports', label: 'Port locks', icon: 'doorlock', on: 'v_lock_all_ports', off: 'v_unlock_all_ports', state: '', words: 'lock' },
   { id: 'power', label: 'Power', icon: 'power', on: 'v_power_set_on', off: 'v_power_set_off', state: 'v_power_toggle' },
   { id: 'shields', label: 'Shields', icon: 'shield', on: 'v_power_set_shields_on', off: 'v_power_set_shields_off', state: 'v_power_toggle_shields' },
   { id: 'weapons', label: 'Weapons', icon: 'weapons', on: 'v_power_set_weapons_on', off: 'v_power_set_weapons_off', state: 'v_power_toggle_weapons' },
@@ -1145,19 +1182,23 @@ function splitModel(f: TelemetryFrame, o: BlockOptions): BlockModel {
   const p = SPLIT_PAIRS.find((x) => x.id === o.action) ?? SPLIT_PAIRS[0]!;
   const st = p.state ? ACTION_PRESETS.find((x) => x.action === p.state)?.state?.(f) ?? null : null;
   const moving = st?.light === 'moving';
+  const [on, off] = (ownWords(o) ?? WORDS[p.words ?? 'onoff']).legend;
   return {
     kind: 'selector', look: 'onoff', label: p.label, icon: p.icon, idle: !veh(f),
     light: moving ? 'moving' : p.onLight ?? 'on',
     options: [
-      { label: p.words?.[0] ?? 'ON', act: p.on, active: !!st && st.on && !moving },
-      { label: p.words?.[1] ?? 'OFF', act: p.off, active: !!st && !st.on && !moving },
+      { label: on, act: p.on, active: !!st && st.on && !moving },
+      { label: off, act: p.off, active: !!st && !st.on && !moving },
     ],
   };
 }
 
 BLOCKS.push({
-  id: 'split_key', name: 'ON / OFF key', category: 'actions', field: 'separate ON and OFF game actions · the lit half shows what the ship reports', zones: true,
-  views: [v('split', 'Split key', 1, 1, (f, _c, o) => splitModel(f, o))],
+  id: 'split_key', name: 'Split key (on / off, open / close)', category: 'actions', field: 'separate game actions for on and off, or open and close · the lit half shows what the ship reports', zones: true,
+  views: [
+    v('split', 'Split key', 1, 1, (f, _c, o) => splitModel(f, o)),
+    v('strip', 'Strip', 1, 0.5, (f, _c, o) => splitModel(f, o)),
+  ],
 });
 
 BLOCKS.push({
@@ -1198,8 +1239,8 @@ BLOCKS.push({
 BLOCKS.push({
   id: 'alert_list', name: 'Active alerts', category: 'alerts', field: 'alert rules · newest problems first',
   views: [
-    v('list', 'List 2×1', 2, 1, (_f, c) => alertList(c, 4)),
-    v('tall', 'List 2×2', 2, 2, (_f, c) => alertList(c, 9)),
+    v('list', 'List', 2, 1, (_f, c) => alertList(c, 4)),
+    v('tall', 'List, tall', 2, 2, (_f, c) => alertList(c, 9)),
   ],
 });
 
