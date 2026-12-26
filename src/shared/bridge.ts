@@ -2,6 +2,7 @@ import type { ControlCommand, ControlState } from './control';
 import type { LinkState, TelemetryFrame } from './frame';
 import type { LogState } from './gamelog';
 import type { Settings } from './settings';
+import type { SetupCommand, SetupRead } from './setups';
 
 export interface DisplayInfo {
   id: number;
@@ -48,6 +49,12 @@ export interface HudBridge {
   pickGameFolder(): Promise<string | null>;
   /** opens the folder with the saved list of aUEC changes */
   showWalletFile(): Promise<void>;
+  /** switch, create, delete or import a setup; resolves to a message for the player, if there is one */
+  setup(c: SetupCommand): Promise<string | null>;
+  /** asks where to save the open setup; resolves to the file, or null when the player cancelled */
+  exportSetup(): Promise<{ saved: string } | { error: string } | null>;
+  /** asks for a setup file and checks it; nothing changes until the import command */
+  readSetup(): Promise<SetupRead | null>;
   /** RSI store ships with holo-viewer models, for picking which one a vehicle is */
   rsiShips(): Promise<{ name: string; url: string; ctm: string | null }[]>;
   /** true when the app was started with --fake-game */

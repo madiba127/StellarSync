@@ -9,6 +9,7 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 - **Designer** on your main monitor: drag blocks from the library onto the display, move them, switch each block's view (digits, bar, ring, tape, compass, list…), and set up as many pages as you like.
 - **HUD** full screen on the display you choose (or in a window). Changes in the designer show up straight away.
 - **The game keeps focus** on Windows when you touch the HUD, so you do not have to click back into it. Because of this the HUD has no taskbar button: use **Show HUD / Hide HUD** in the designer or a Stream Deck key.
+- **Setups**: a named set of pages for one screen, which does not have to be connected. Build for the Xeneon Edge on any PC, then export the setup to a file and import it where the screen is. See [Setups](#setups).
 - **Pages**: whole screens you swap between, such as a main page, one for flying and one for on foot. Change page from the designer, from a **Page switch** or **Page button** block on the HUD, or from a Stream Deck. With **Auto switch** on, the page you mark for it opens by itself when you board a ship or get out.
 - **Stream Deck plugin**: show or hide the HUD, go to the next or previous page, jump to one page, and turn auto switch on or off.
 - **Themes**: Terminal (like the in-game terminals), Tiles (like Stream Deck keys), Deep Space, Cockpit (metal panels with recessed screens, like the aircraft-style buttons), or Mixed, where ship and action blocks use Tiles, pilot blocks use Terminal and the rest use Deep Space. Every block, button and section frame follows the page theme, and any of them can have its own.
@@ -32,6 +33,15 @@ StellarSync is a building-block HUD for Star Citizen's Game Telemetry API. Every
 3. For touch actions, also turn on **Game Telemetry Actions** in the game and tick **Send touch actions to the game** in the designer. The game only allows non-combat actions and limits how often they can be sent.
 
 The game streams telemetry on `127.0.0.1:2942` about 20 times a second.
+
+## Setups
+
+A setup is a set of pages made for one screen size. Each keeps its own pages, so switching between them changes nothing in the others.
+
+- **Build without the screen**: pick **+ New setup…** in the **Setup** list and choose the screen, such as *Xeneon Edge · 2560 × 720*, or type another size. While that screen is not connected the HUD stays closed; **Preview HUD** shows it in a window. When the screen is connected, the HUD opens on it.
+- **Move it to another PC**: click an empty part of the display, then **Setup › Export…** saves the open setup to a file. On the other PC choose **Import…**. It is added beside the setups already there.
+- The file holds the pages, light colours and alert limits. Light colours and alert limits apply to every setup, so the import asks before it changes them. Your passphrase, folders and ship pictures are never in the file.
+- **Output display** picks where the HUD opens and does not change the pages. If that display is another size, the pages are scaled to fit. **Setup › Change screen…** refits them, and removes blocks that find no room.
 
 ## Pages
 
@@ -109,6 +119,7 @@ On Linux, `%APPDATA%/StellarSync` in this file means `~/.config/StellarSync`. Se
 | `src/main/ships.ts`, `src/main/ctm.ts` | RSI ship list, model download, OpenCTM decoding and the top-down render |
 | `src/shared/blocks.ts` | Every block: which fields it reads and what it shows |
 | `src/shared/layout.ts` | The grid, placing blocks, fitting layouts to another display |
+| `src/shared/setups.ts` | Setups for each screen, finding the display they go on, and reading and writing setup files |
 | `src/shared/lights.ts` | Light colour presets and per-block colours |
 | `src/shared/alerts.ts` | Master caution and warning rules |
 | `src/shared/pages.ts` | Stepping through pages, and telling ship from on foot for auto switch |
