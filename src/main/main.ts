@@ -202,7 +202,7 @@ function openDesigner(): void {
   });
 }
 
-/** Shows the HUD without taking the keyboard away from the game. */
+/** Shows the HUD without taking the keyboard away from the game. Touching it does not either (Windows). */
 function openHud(): void {
   if (hud) {
     if (hud.isMinimized()) hud.restore();
@@ -214,6 +214,10 @@ function openHud(): void {
     title: 'StellarSync HUD',
     x: b.x, y: b.y, width: b.width, height: b.height,
     show: false,
+    // Windows would otherwise make the HUD the active window on every touch, and the game would lose the keyboard and mouse.
+    // Do not add backgroundThrottling: false to this window: together they stop touches after hide and show (electron#56379).
+    // Windows only: on Linux this takes the window away from the window manager and can break full screen.
+    ...(process.platform === 'win32' ? { focusable: false } : {}),
     frame: settings.hudWindowed,
     fullscreen: !settings.hudWindowed,
     backgroundColor: '#000000',
