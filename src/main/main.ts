@@ -9,9 +9,12 @@ import { ContextTracker, pageFor, stepPage } from '../shared/pages';
 import { WalletWatch, mergeEntries, type LogEntry, type LogState } from '../shared/gamelog';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 import { addSetup, deleteSetup, displayFor, ensureSetup, exportSetup, importSetup, newSetup, readSetup, switchSetup, type SetupCommand } from '../shared/setups';
+import { SYNC_BLOCKS } from '../shared/blocks';
+import { SYNC_FILE, SYNC_FOLDER, type SyncCommand } from '../shared/sync';
 import fallbackActions from '../shared/actions-fallback.json';
 import { startControlServer, type ControlServer } from './control';
 import { GameLogWatcher, defaultGameFolder, findGameLog } from './gamelog';
+import { SYNC_OFF, SyncLink, type SyncSource } from './synclink';
 import { TelemetryClient } from './telemetry';
 import { WalletFile } from './wallet';
 import { createShipArtStore } from './ships';
@@ -59,6 +62,7 @@ function saveSettings(next: Settings): void {
   fs.writeFileSync(settingsFile, JSON.stringify(realConnection ? { ...settings, ...realConnection } : settings, null, 2));
   for (const w of [designer, hud]) w?.webContents.send('settings', settings);
   pushControl();
+  placeSync();
 }
 
 // ---------- pages and showing the HUD ----------
@@ -109,6 +113,24 @@ function runCommand(c: ControlCommand): string | null {
       return null;
     }
   }
+}
+
+// ---------- TalonScale Sync ----------
+
+let sync: SyncSource | null = null;
+function pushSync(): void {
+  for (const w of [designer, hud]) w?.webContents.send('sync', sync?.state ?? null);
+}
+
+/** Looks for the TalonScale Sync app only while one of its blocks is on a page. */
+function placeSync(): void {
+  const wanted = settings.layouts.some((l) => l.items.some((i) => SYNC_BLOCKS.has(i.block)));
+  if (FAKE || wanted === !!sync) return;
+  if (!wanted) { sync!.stop(); sync = null; return pushSync(); }
+  const link = new SyncLink(path.join(app.getPath('appData'), SYNC_FOLDER, SYNC_FILE));
+  sync = link;
+  link.on('change', pushSync);
+  link.start();
 }
 
 // ---------- game log and wallet ----------
@@ -372,6 +394,8 @@ function registerIpc(): void {
     if (fs.existsSync(walletFile.file)) shell.showItemInFolder(walletFile.file);
     else await shell.openPath(path.dirname(walletFile.file));
   });
+  ipcMain.handle('sync:get', () => sync?.state ?? null);
+  ipcMain.handle('sync:run', (_e, c: SyncCommand) => sync?.run(c) ?? SYNC_OFF);
   ipcMain.handle('control:get', () => controlState());
   ipcMain.handle('control:run', (_e, c: ControlCommand) => runCommand(c));
 }
@@ -402,9 +426,13 @@ app.whenReady().then(async () => {
     const { startFakeLog } = await import('../mock/fake-log');
     const gameFolder = path.dirname(walletFile.file);
     startFakeLog(gameFolder);
+    const { FakeSync } = await import('../mock/fake-sync');
+    sync = new FakeSync();
+    sync.on('change', pushSync);
     realConnection = { host: settings.host, port: settings.port, passphrase: settings.passphrase, actionsEnabled: settings.actionsEnabled, watchLog: settings.watchLog, gameFolder: settings.gameFolder };
     settings = { ...settings, host: '127.0.0.1', port: g.port, passphrase: 'demo', actionsEnabled: true, watchLog: true, gameFolder };
   }
+  placeSync();
   watchLog();
   refreshLog();
   connect();

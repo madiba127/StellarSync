@@ -62,6 +62,15 @@ Missions, blueprints, items, objectives and fines come from `Game.log`, which th
 
 The game does not write aUEC amounts to that file, so the **aUEC** tab records each rise and fall of your balance from telemetry. It works without the game log, but only sees changes while the app is connected to the game. It cannot tell a payout from a sale or a transfer; when a contract finishes within 10 seconds of a rise, its name is shown beside the amount. Every change is also added to `%APPDATA%/StellarSync/wallet-log.csv`, which opens in a spreadsheet.
 
+## TalonScale Sync
+
+[TalonScale Sync](https://github.com/madiba127/talonscale-sync) is a separate app that records the missions you finish and the blueprints you earn, and sends them to talonscale.org when you press Send there. If you use it, two blocks under *Game and network* show what it is doing:
+
+- **Rank plan**: your plan from the site, its missions with a **+1 Run** button, **Swap plan**, **Mark rank** for a rank you already have, and **Undo last**.
+- **Sync**: whether it is recording, the missions and blueprints in this session, the last one, and **Review on PC**, which opens its review screen.
+
+Both need TalonScale Sync running on the same PC, with **Let StellarSync show my plans and session** turned on in its settings. What you tap joins the session there and waits until you review and send it. Nothing can be sent from StellarSync, and it never sees your site key.
+
 ## Stream Deck
 
 Needs the Stream Deck app 7.1 or newer on Windows, on the same PC as StellarSync.
@@ -108,6 +117,7 @@ On Linux, `%APPDATA%/StellarSync` in this file means `~/.config/StellarSync`. Se
 - The Stream Deck plugin talks to the app on `127.0.0.1` only. The app picks a free port and a new random key each time it starts, saves them in `%APPDATA%/StellarSync/control.json` while it runs, and refuses anything without the key, web pages included. The link can only show, hide and switch pages; it cannot send game actions or read telemetry.
 - The only internet requests are to `robertsspaceindustries.com`, to get the ship list and the model of a ship you fly, and only if you turn on **Download ship models from the RSI website** in the designer. It is off by default.
 - Your passphrase, layouts and ship pictures are saved only in your app data folder. Delete that folder to remove them.
+- The Rank plan and Sync blocks talk only to the TalonScale Sync app on your own PC, and only while one of them is on a page.
 - Support and privacy contact: open an issue on this repository.
 
 ## How it is built
@@ -124,6 +134,7 @@ On Linux, `%APPDATA%/StellarSync` in this file means `~/.config/StellarSync`. Se
 | `src/shared/alerts.ts` | Master caution and warning rules |
 | `src/shared/pages.ts` | Stepping through pages, and telling ship from on foot for auto switch |
 | `src/shared/gamelog.ts`, `src/main/gamelog.ts`, `src/main/wallet.ts` | Reading `Game.log`, aUEC changes, and the Log block |
+| `src/shared/sync.ts`, `src/main/synclink.ts`, `src/renderer/syncpanel.ts` | The link to TalonScale Sync, and the Rank plan and Sync blocks |
 | `src/shared/control.ts`, `src/main/control.ts` | Show, hide and page commands, and the local link for the Stream Deck plugin |
 | `streamdeck/` | The Stream Deck plugin |
 | `src/renderer/render.ts` | Draws a block in a theme |

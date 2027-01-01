@@ -111,7 +111,7 @@ function wireSlide(el: HTMLElement, it: Placed): void {
   el.addEventListener('pointercancel', end);
 }
 
-/** Blocks with several touch zones: log tabs, annunciator capsules, mode selectors, page switches and master caution caps. */
+/** Blocks with several touch zones: log tabs, rank plans, annunciator capsules, mode selectors, page switches and master caution caps. */
 function wireZones(el: HTMLElement, uid: string): void {
   el.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement;
@@ -121,6 +121,11 @@ function wireZones(el: HTMLElement, uid: string): void {
     if (!zone?.dataset.act) return;
     e.preventDefault();
     if (live.tapLog(uid, zone.dataset.act)) return;
+    const sync = live.tapSync(uid, zone.dataset.act);
+    if (sync) {
+      if (sync.command) { flash(el, 'pending'); void window.hud.sync(sync.command).then((problem) => { if (problem) showStatus(problem, 2500); }); }
+      return;
+    }
     const cmd = commandFromAct(zone.dataset.act);
     if (cmd) void window.hud.control(cmd).then((problem) => { if (problem) showStatus(problem, 2500); });
     else void fire(el, zone.dataset.act);

@@ -2,6 +2,7 @@ import type { ControlCommand, ControlState } from './control';
 import type { LinkState, TelemetryFrame } from './frame';
 import type { LogState } from './gamelog';
 import type { Settings } from './settings';
+import type { SyncCommand, SyncState } from './sync';
 import type { SetupCommand, SetupRead } from './setups';
 
 export interface DisplayInfo {
@@ -45,6 +46,11 @@ export interface HudBridge {
   /** what the game log and the wallet recorded since the game started */
   onLog(cb: (l: LogState) => void): void;
   getLog(): Promise<LogState>;
+  /** what TalonScale Sync says; null while it isn't running */
+  onSync(cb: (s: SyncState | null) => void): void;
+  getSync(): Promise<SyncState | null>;
+  /** asks TalonScale Sync something; resolves to a message when it could not be done */
+  sync(c: SyncCommand): Promise<string | null>;
   /** lets the player pick the game folder, saves it and turns the log on; resolves to a message when there is no Game.log in it */
   pickGameFolder(): Promise<string | null>;
   /** opens the folder with the saved list of aUEC changes */

@@ -2,6 +2,7 @@ import type { AlertsView } from './alerts';
 import type { ControlState } from './control';
 import type { AnnunciatorState, Availability, LinkState, TelemetryFrame, VehicleState } from './frame';
 import type { LightState, Palette } from './lights';
+import { planModel, sessionModel, syncRows, type SyncPanel, type SyncState, type SyncUi } from './sync';
 import { logModel, logPerPage, type LogPanel, type LogState, type LogTab, type LogUi } from './gamelog';
 import {
   DASH, bits, clock, compassPoint, distance, duration, enumLabel, fixed, gaugePct, int, isNum, pct, signed,
@@ -9,7 +10,7 @@ import {
 
 /** What a block shows, independent of theme. The renderer turns this into HTML. */
 export type Kind = 'digits' | 'bar' | 'ring' | 'arc' | 'tape' | 'compass' | 'zero' | 'toggle' | 'chips' | 'faces' | 'list' | 'text' | 'spark' | 'holo'
-  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'pagekey' | 'log' | 'instruments' | 'bank';
+  | 'button' | 'master' | 'panel' | 'selector' | 'alerts' | 'pagekey' | 'log' | 'instruments' | 'bank' | 'sync';
 export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | undefined;
 export type ChipState = 'on' | 'off' | 'warn' | 'bad';
 
@@ -63,6 +64,8 @@ export interface BlockModel {
   options?: { label: string; icon?: string; act: string; active: boolean }[];
   /** log kind: tabs and the lines of the open one */
   log?: LogPanel;
+  /** sync kind: the rank plan or the session in TalonScale Sync */
+  sync?: SyncPanel;
 }
 
 export type Category = 'flight' | 'ship' | 'travel' | 'combat' | 'pilot' | 'game' | 'alerts' | 'actions';
@@ -82,6 +85,10 @@ export interface Ctx {
   log?: LogState;
   /** the tab and page open on the log block being drawn */
   logUi?: LogUi;
+  /** what TalonScale Sync says; null while it isn't running */
+  sync?: SyncState | null;
+  /** the view open on the rank plan block being drawn */
+  syncUi?: SyncUi;
 }
 
 /** Grid cells along each side of a standard block. The smallest buttons are one cell. */
@@ -1250,6 +1257,18 @@ BLOCKS.push({
   id: 'gamelog', name: 'Log', category: 'game', field: 'Game.log and state.uec_balance · tap a tab to open it', zones: true,
   views: [logView('panel', 'Panel', 3, 2), logView('wide', 'Wide', 4, 2), logView('tall', 'Tall', 2, 3), logView('full', 'Large', 4, 3)],
 });
+
+const planBlock = (id: string, name: string, w: number, h: number): BlockView =>
+  v(id, name, w, h, (_f, c) => planModel(c.sync, c.syncUi, syncRows(h)));
+BLOCKS.push({
+  id: 'rank_plan', name: 'Rank plan', category: 'game', field: 'TalonScale Sync app · your rank plan, +1 run, ranks', zones: true,
+  views: [planBlock('full', 'Large', 4, 3), planBlock('wide', 'Wide', 4, 2), planBlock('panel', 'Panel', 3, 2), planBlock('tall', 'Tall', 2, 3)],
+}, {
+  id: 'sync_session', name: 'Sync', category: 'game', field: 'TalonScale Sync app · what this session recorded', zones: true,
+  views: [v('panel', 'Panel', 2, 2, (_f, c) => sessionModel(c.sync, false)), v('small', 'Small', 2, 1, (_f, c) => sessionModel(c.sync, true))],
+});
+/** Blocks that need the link to TalonScale Sync. */
+export const SYNC_BLOCKS = new Set(['rank_plan', 'sync_session']);
 
 function masterModel(c: Ctx, levels: ('caution' | 'warning')[], o: BlockOptions): BlockModel {
   const a = c.alerts;
