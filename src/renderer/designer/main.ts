@@ -604,6 +604,9 @@ function blockPanel(it: Placed): Node[] {
     })))));
   if (model && ['button', 'master', 'panel', 'selector', 'alerts', 'chips', 'pagekey', 'bank'].includes(model.kind)) nodes.push(...blockLights(it));
   if (it.block === 'gamelog') nodes.push(tabPicker(it), ...logSettings());
+  if (model?.kind === 'sync') nodes.push(h('div', { class: `note${live.sync ? '' : ' warn'}`, text: live.sync
+    ? 'Linked to TalonScale Sync on this PC. Runs and ranks you tap wait there until you review and send them.'
+    : 'Needs the TalonScale Sync app running on this PC, with Let StellarSync show my plans and session turned on in its settings. This app never sees your site key.' }));
   if (model?.kind === 'holo' || it.block === 'shields') nodes.push(...shipSettings());
 
   nodes.push(h('div', { class: 'row', style: 'margin-top:auto' },
@@ -1034,6 +1037,7 @@ function renderAll(): void {
 let queued = false;
 let lastControl = live.control;
 let lastLog = live.log.status;
+let lastSync = !!live.sync;
 live.onChange(() => {
   if (queued) return;
   queued = true;
@@ -1048,6 +1052,7 @@ live.onChange(() => {
       if (auto && !selected) renderPanel();
     }
     if (live.log.status !== lastLog) { lastLog = live.log.status; renderPanel(); }
+    if (!!live.sync !== lastSync) { lastSync = !!live.sync; renderPanel(); }
     const v = live.frame.vehicle?.state?.class_name ?? '';
     if (v !== lastVehicle) { lastVehicle = v; renderPanel(); }
   });

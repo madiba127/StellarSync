@@ -2,6 +2,7 @@ import { FULL, SPACE_LOOKS, type BlockModel, type Tone } from '../shared/blocks'
 import { CELL, GAP, type ThemeName } from '../shared/layout';
 import { DEFAULT_LIGHTS, paletteVars, type Palette } from '../shared/lights';
 import { renderLog } from './logpanel';
+import { renderSync } from './syncpanel';
 import { SCREWS, renderLook } from './looks';
 import { skinVars } from './skin';
 
@@ -190,6 +191,9 @@ export function renderBlock(b: BlockModel, themeName: ThemeName, cols: number, r
       break;
     case 'log':
       body = renderLog(b.log!, T, tone, cw);
+      break;
+    case 'sync':
+      body = renderSync(b.sync!, T, tone, cw, chh);
       break;
     case 'holo': {
       const size = Math.min(w - 20, h - (cw === 1 ? 46 : 56)) - (T.inset ?? 0);

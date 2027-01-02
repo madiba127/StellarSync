@@ -5,6 +5,7 @@ import { effectivePalette } from '../shared/lights';
 import type { ActionInfo, HudBridge } from '../shared/bridge';
 import type { ControlState } from '../shared/control';
 import { logTap, type LogState, type LogUi } from '../shared/gamelog';
+import { syncTap, type SyncCommand, type SyncState, type SyncUi } from '../shared/sync';
 import type { LinkState, TelemetryFrame } from '../shared/frame';
 import { CELL, GAP, PAD, themeFor, type Layout, type Placed } from '../shared/layout';
 import type { Settings } from '../shared/settings';
@@ -24,6 +25,9 @@ export class Live {
   log: LogState = { status: 'off', entries: [] };
   /** open tab and page of each log block, by uid */
   private logUi = new Map<string, LogUi>();
+  sync: SyncState | null = null;
+  /** open view of each rank plan block, by uid */
+  private syncUi = new Map<string, SyncUi>();
   /** the designer edits this page while the HUD may be on another; unset = the page on the HUD */
   editing: string | null = null;
   private traces = new Traces();
@@ -41,6 +45,8 @@ export class Live {
     this.control = await h.getControl();
     h.onLog((l) => { this.log = l; this.changed(); });
     this.log = await h.getLog();
+    h.onSync((s) => { this.sync = s; this.changed(); });
+    this.sync = await h.getSync();
     h.onControl((c) => { this.control = c; this.changed(); });
     for (const a of fallback as { name: string; hold_to_confirm: boolean }[]) if (a.hold_to_confirm) HOLD_TO_CONFIRM.add(a.name);
     h.onFrame((f) => { this.frame = f; this.alerts.update(f, this.settings.alerts, this.events); this.changed(); });
@@ -84,7 +90,7 @@ export class Live {
   };
 
   ctx(): Ctx {
-    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v), alerts: this.alerts.view(), pages: this.control, log: this.log };
+    return { link: this.link, now: Date.now(), events: this.events, trace: (k, v) => this.traces.trace(k, v), alerts: this.alerts.view(), pages: this.control, log: this.log, sync: this.sync };
   }
 
   /** Acknowledge a master cap: it stops flashing but stays lit while the problem lasts. */
@@ -102,10 +108,17 @@ export class Live {
     return true;
   }
 
+  /** A tap on a TalonScale Sync block. Returns what to ask that app, if anything; null when act is something else. */
+  tapSync(uid: string, act: string): { command?: SyncCommand } | null {
+    const tap = syncTap(act);
+    if (tap?.ui) { this.syncUi.set(uid, tap.ui); this.changed(); }
+    return tap;
+  }
+
   model(item: Placed, ctx = this.ctx()): BlockModel | null {
     const found = findView(item.block, item.view);
     if (!found) return null;
-    const m = found.def.action ? actionModel(this.frame, item.opts ?? {}, item.view) : found.view.render(this.frame, { ...ctx, logUi: this.logUi.get(item.uid) }, item.opts ?? {});
+    const m = found.def.action ? actionModel(this.frame, item.opts ?? {}, item.view) : found.view.render(this.frame, { ...ctx, logUi: this.logUi.get(item.uid), syncUi: this.syncUi.get(item.uid) }, item.opts ?? {});
     if (item.opts?.label && !found.def.action) m.label = item.opts.label;
     return m;
   }
